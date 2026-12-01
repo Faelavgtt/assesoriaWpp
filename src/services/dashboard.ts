@@ -1,0 +1,431 @@
+import { drizzle } from 'drizzle-orm/d1';
+import { asc, desc, eq } from 'drizzle-orm';
+import {
+  bills,
+  categoryBudgets,
+  documents,
+  events,
+  invoices,
+  sharedListItems,
+  tasks,
+  transactions,
+  users,
+} from '../db/schema';
+import type { Env } from '../types';
+
+/**
+ * Retorna todos os dados consolidados do casal para o Painel Web / App PWA iOS
+ */
+export async function getDashboardData(env: Env) {
+  const db = drizzle(env.DB);
+
+  const [
+    allUsers,
+    allTx,
+    allBudgets,
+    allBills,
+    allEvents,
+    allTasks,
+    allListItems,
+    allDocs,
+    allInvoices,
+  ] = await Promise.all([
+    db.select().from(users),
+    db.select().from(transactions).orderBy(desc(transactions.occurredAt)),
+    db.select().from(categoryBudgets),
+    db.select().from(bills).orderBy(asc(bills.dueDate)),
+    db.select().from(events).orderBy(asc(events.startAt)),
+    db.select().from(tasks).orderBy(asc(tasks.dueDate)),
+    db.select().from(sharedListItems).where(eq(sharedListItems.done, false)),
+    db.select().from(documents).orderBy(desc(documents.createdAt)),
+    db.select().from(invoices).orderBy(desc(invoices.issuedAt)),
+  ]);
+
+  let totalIncome = 0;
+  let totalExpense = 0;
+  const byCategory: Record<string, number> = {};
+
+  for (const tx of allTx) {
+    if (tx.type === 'income') {
+      totalIncome += tx.amount;
+    } else {
+      totalExpense += tx.amount;
+      byCategory[tx.category] = (byCategory[tx.category] || 0) + tx.amount;
+    }
+  }
+
+  return {
+    users: allUsers,
+    finance: {
+      totalIncome,
+      totalExpense,
+      balance: totalIncome - totalExpense,
+      byCategory,
+      transactions: allTx.slice(0, 25),
+      budgets: allBudgets,
+      bills: allBills,
+    },
+    agenda: {
+      events: allEvents.slice(0, 20),
+    },
+    luna: {
+      tasks: allTasks,
+      sharedList: allListItems,
+      documents: allDocs,
+    },
+    rita: {
+      invoices: allInvoices,
+      totalBilled: allInvoices.reduce((acc, i) => acc + i.amount, 0),
+      totalTaxes: allInvoices.reduce((acc, i) => acc + i.taxAmount, 0),
+    },
+  };
+}
+
+/**
+ * Renderiza o Painel Web / App PWA para iOS com a identidade visual Plus Jakarta Sans + Lilás/Pastel
+ */
+export function renderPwaDashboardHtml(): string {
+  return `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Meu Assessor" />
+  <link rel="manifest" href="/manifest.json" />
+  <title>Meu Assessor • Painel & App iOS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #F4F5F8;
+      color: #1F2024;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .glass-card {
+      background: #FFFFFF;
+      border-radius: 28px;
+      box-shadow: 0 12px 34px rgba(24, 27, 38, 0.04);
+    }
+  </style>
+</head>
+<body class="min-h-screen pb-24">
+
+  <!-- Header Fixo Estilo iOS -->
+  <header class="sticky top-0 z-30 bg-white/85 backdrop-blur-md border-b border-gray-100 px-5 py-4">
+    <div class="max-w-5xl mx-auto flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-2xl bg-[#F3EEFC] flex items-center justify-center text-[#7A5FA0] font-bold text-lg">
+          M
+        </div>
+        <div>
+          <h1 class="text-lg font-bold tracking-tight text-[#1F2024]">Meu Assessor</h1>
+          <p class="text-xs text-[#6E6E77]">Equipe de IA no WhatsApp • Casal iOS</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="openSimulatorModal()" class="px-3.5 py-2 rounded-xl bg-[#7A5FA0] text-white text-xs font-semibold shadow-sm hover:opacity-95 transition">
+          💬 Simular WhatsApp
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Barra de Assessores (Tabs) -->
+  <main class="max-w-5xl mx-auto px-4 pt-6 space-y-6">
+
+    <!-- Pílulas da Equipe de 6 Assessores -->
+    <div class="flex gap-2.5 overflow-x-auto pb-1 no-scrollbar">
+      <button onclick="switchTab('all')" id="tab-all" class="tab-btn px-4 py-2.5 rounded-2xl text-xs font-semibold bg-[#1F2024] text-white whitespace-nowrap">
+        ✨ Visão Geral (Theo)
+      </button>
+      <button onclick="switchTab('martin')" id="tab-martin" class="tab-btn px-4 py-2.5 rounded-2xl text-xs font-semibold bg-white text-[#55565E] whitespace-nowrap">
+        💜 Martin (Financeiro)
+      </button>
+      <button onclick="switchTab('sofi')" id="tab-sofi" class="tab-btn px-4 py-2.5 rounded-2xl text-xs font-semibold bg-white text-[#55565E] whitespace-nowrap">
+        📅 Sofi (Agenda iOS)
+      </button>
+      <button onclick="switchTab('luna')" id="tab-luna" class="tab-btn px-4 py-2.5 rounded-2xl text-xs font-semibold bg-white text-[#55565E] whitespace-nowrap">
+        📁 Luna (Tarefas & Drive)
+      </button>
+      <button onclick="switchTab('rita')" id="tab-rita" class="tab-btn px-4 py-2.5 rounded-2xl text-xs font-semibold bg-white text-[#55565E] whitespace-nowrap">
+        🧾 Rita (Fiscal NFS-e)
+      </button>
+    </div>
+
+    <!-- SEÇÃO MARTIN: FINANCEIRO & CARDS -->
+    <section id="sec-martin" class="space-y-5">
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-5">
+        
+        <!-- Card Principal Disponível no Mês -->
+        <div class="glass-card p-6 md:col-span-7 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-medium text-[#6E6E77]">Disponível no mês</span>
+              <span class="px-3 py-1 rounded-xl bg-[#F4F0FA] text-[#6E598C] text-xs font-semibold">Martin • Financeiro</span>
+            </div>
+            <div id="fin-balance" class="text-4xl font-bold tracking-tight text-[#1F2024] mt-2">R$ 0,00</div>
+            <p class="text-xs text-[#7C7C85] mt-1">Entradas menos saídas consolidadas do casal</p>
+
+            <div class="grid grid-cols-2 gap-3.5 mt-5">
+              <div class="bg-[#EAECEF] rounded-2xl p-4">
+                <span class="text-xs font-medium text-[#6E6E77]">Entradas</span>
+                <div id="fin-income" class="text-xl font-bold text-[#1F2024] mt-1">R$ 0,00</div>
+                <span class="text-[11px] text-[#7C7C85]">Receitas do mês</span>
+              </div>
+              <div class="bg-[#EAECEF] rounded-2xl p-4">
+                <span class="text-xs font-medium text-[#6E6E77]">Saídas</span>
+                <div id="fin-expense" class="text-xl font-bold text-[#1F2024] mt-1">R$ 0,00</div>
+                <span class="text-[11px] text-[#7C7C85]">Despesas registradas</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Categorias -->
+          <div class="mt-6 pt-5 border-t border-gray-100">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-[#7C7C85] mb-3">Saídas por Categoria</h3>
+            <div id="fin-categories" class="space-y-2.5"></div>
+          </div>
+        </div>
+
+        <!-- Últimos Lançamentos & Contas a Vencer -->
+        <div class="glass-card p-6 md:col-span-5 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-4">
+              <h2 class="text-base font-bold text-[#1F2024]">Últimos registros</h2>
+              <a href="/cards/preview/summary" target="_blank" class="text-xs font-semibold text-[#7A5FA0] hover:underline">Ver Card PNG ↗</a>
+            </div>
+            <div id="fin-tx-list" class="divide-y divide-gray-100 max-h-72 overflow-y-auto"></div>
+          </div>
+          <div class="mt-5 pt-4 border-t border-gray-100">
+            <span class="text-xs text-[#7A5FA0] font-medium">✓ Sincronizado automaticamente via WhatsApp</span>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- SEÇÃO SOFI & LUNA -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+      
+      <!-- SOFI: AGENDA iOS -->
+      <section id="sec-sofi" class="glass-card p-6">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <span class="px-2.5 py-1 rounded-lg bg-[#F4F0FA] text-[#6E598C] text-[11px] font-semibold">Sofi • Secretária Executiva</span>
+            <h2 class="text-lg font-bold text-[#1F2024] mt-1.5">Agenda & Calendário iOS</h2>
+          </div>
+          <a href="/cards/preview/agenda" target="_blank" class="text-xs font-semibold text-[#7A5FA0] hover:underline">Card PNG ↗</a>
+        </div>
+        <div id="sofi-events-list" class="divide-y divide-gray-100"></div>
+        <div id="sofi-ical-box" class="mt-5 p-3.5 rounded-2xl bg-[#F4F5F8] text-xs text-[#55565E]"></div>
+      </section>
+
+      <!-- LUNA: TAREFAS, LISTAS & DRIVE INTELIGENTE -->
+      <section id="sec-luna" class="glass-card p-6 space-y-5">
+        <div class="flex items-center justify-between">
+          <div>
+            <span class="px-2.5 py-1 rounded-lg bg-[#F4F0FA] text-[#6E598C] text-[11px] font-semibold">Luna • Organização & Arquivos</span>
+            <h2 class="text-lg font-bold text-[#1F2024] mt-1.5">Tarefas & Drive Inteligente</h2>
+          </div>
+          <a href="/cards/preview/tasks" target="_blank" class="text-xs font-semibold text-[#7A5FA0] hover:underline">Card PNG ↗</a>
+        </div>
+
+        <div>
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-[#7C7C85] mb-2">Pendências & Prazos</h3>
+          <div id="luna-tasks-list" class="divide-y divide-gray-100"></div>
+        </div>
+
+        <div class="pt-3 border-t border-gray-100">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-[#7C7C85] mb-2">📁 Drive Inteligente (Cloudflare R2)</h3>
+          <div id="luna-docs-list" class="space-y-2"></div>
+        </div>
+      </section>
+
+    </div>
+
+    <!-- SEÇÃO RITA: FISCAL & NFS-E -->
+    <section id="sec-rita" class="glass-card p-6">
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <span class="px-2.5 py-1 rounded-lg bg-[#F4F0FA] text-[#6E598C] text-[11px] font-semibold">Rita • Faturamento & Fiscal</span>
+          <h2 class="text-lg font-bold text-[#1F2024] mt-1.5">Notas Fiscais de Serviço (NFS-e)</h2>
+        </div>
+        <a href="/cards/preview/invoice" target="_blank" class="text-xs font-semibold text-[#7A5FA0] hover:underline">Card NFS-e PNG ↗</a>
+      </div>
+      <div id="rita-invoices-list" class="divide-y divide-gray-100"></div>
+    </section>
+
+  </main>
+
+  <!-- Modal Simulador de WhatsApp para Testar a Equipe de IA -->
+  <div id="sim-modal" class="fixed inset-0 z-50 hidden bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-[#1F2024]">Conversar com a Equipe no WhatsApp</h3>
+          <p class="text-xs text-[#6E6E77]">Martin, Sofi, Luna, Rita, Ítalo e Theo</p>
+        </div>
+        <button onclick="closeSimulatorModal()" class="text-gray-400 hover:text-gray-600 text-lg font-bold">✕</button>
+      </div>
+
+      <div id="sim-output" class="bg-[#F4F5F8] rounded-2xl p-4 text-sm space-y-3 max-h-80 overflow-y-auto whitespace-pre-wrap">
+        Envie um comando como faria no WhatsApp (ex: "Gastei R$ 84,90 no mercado no débito", "Marca dentista amanhã às 15h e me lembra 1h antes" ou "Emite nota fiscal de R$ 2.500 para a Clínica Vida").
+      </div>
+
+      <div class="flex gap-2">
+        <input id="sim-input" type="text" placeholder="Digite sua mensagem para os assessores..." class="flex-1 px-4 py-3 rounded-2xl border border-gray-200 text-sm focus:outline-none focus:border-[#7A5FA0]" />
+        <button onclick="sendSimulatedMessage()" id="sim-btn" class="px-5 py-3 rounded-2xl bg-[#7A5FA0] text-white text-sm font-semibold">
+          Enviar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const COLORS = {
+      Casa: '#B589F7',
+      Alimentação: '#E99EC4',
+      Transporte: '#574669',
+      Lazer: '#8B95F6',
+      Saúde: '#F29985',
+      Outros: '#CABCE4'
+    };
+
+    function brl(v) {
+      return Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    async function loadDashboard() {
+      const res = await fetch('/api/dashboard');
+      const data = await res.json();
+
+      document.getElementById('fin-balance').textContent = 'R$ ' + brl(data.finance.balance);
+      document.getElementById('fin-income').textContent = 'R$ ' + brl(data.finance.totalIncome);
+      document.getElementById('fin-expense').textContent = 'R$ ' + brl(data.finance.totalExpense);
+
+      // Categorias
+      const catBox = document.getElementById('fin-categories');
+      const cats = Object.entries(data.finance.byCategory).sort((a, b) => b[1] - a[1]);
+      catBox.innerHTML = cats.length === 0
+        ? '<p class="text-xs text-gray-400">Nenhuma despesa registrada ainda.</p>'
+        : cats.map(([name, val]) => {
+            const color = COLORS[name] || '#B589F7';
+            return '<div class="flex items-center justify-between text-sm">' +
+              '<div class="flex items-center gap-2.5"><span class="w-3 h-3 rounded-full" style="background:' + color + '"></span><span class="text-[#55565E]">' + name + '</span></div>' +
+              '<span class="font-semibold text-[#1F2024]">R$ ' + brl(val) + '</span></div>';
+          }).join('');
+
+      // Transações
+      const txBox = document.getElementById('fin-tx-list');
+      txBox.innerHTML = data.finance.transactions.length === 0
+        ? '<p class="text-xs text-gray-400 py-3">Envie um gasto no WhatsApp para o Martin registrar.</p>'
+        : data.finance.transactions.map(tx => (
+          '<div class="py-3 flex items-center justify-between">' +
+            '<div><div class="text-sm font-semibold text-[#1F2024]">' + tx.description + '</div>' +
+            '<div class="text-xs text-[#7C7C85]">' + tx.category + ' · ' + tx.paymentMethod + ' · ' + tx.occurredAt + '</div></div>' +
+            '<div class="text-sm font-bold ' + (tx.type === 'income' ? 'text-emerald-600' : 'text-[#1F2024]') + '">' +
+            (tx.type === 'income' ? '+ ' : '') + 'R$ ' + brl(tx.amount) + '</div></div>'
+        )).join('');
+
+      // Agenda Sofi
+      const evBox = document.getElementById('sofi-events-list');
+      evBox.innerHTML = data.agenda.events.length === 0
+        ? '<p class="text-xs text-gray-400 py-3">Nenhum compromisso agendado com a Sofi.</p>'
+        : data.agenda.events.map(ev => (
+          '<div class="py-3 flex items-center justify-between">' +
+            '<div><div class="text-sm font-semibold text-[#1F2024]">' + (ev.scope === 'couple' ? '💑 ' : '') + ev.title + '</div>' +
+            '<div class="text-xs text-[#7C7C85]">' + (ev.location || 'Calendário iOS') + '</div></div>' +
+            '<span class="px-2.5 py-1 rounded-lg bg-[#F4F0FA] text-[#6E598C] text-xs font-semibold">' + ev.startAt.slice(0, 16).replace('T', ' ') + '</span></div>'
+        )).join('');
+
+      const icalBox = document.getElementById('sofi-ical-box');
+      if (data.users && data.users[0]) {
+        const url = window.location.origin + '/calendar/' + data.users[0].calendarToken + '.ics';
+        icalBox.innerHTML = '🍎 <b>Assinar no iPhone:</b> <a href="' + url + '" class="text-[#7A5FA0] underline break-all">' + url + '</a>';
+      } else {
+        icalBox.textContent = '🍎 Envie a primeira mensagem para gerar seu link de assinatura .ics do iPhone.';
+      }
+
+      // Luna Tarefas & Drive
+      const taskBox = document.getElementById('luna-tasks-list');
+      taskBox.innerHTML = data.luna.tasks.length === 0
+        ? '<p class="text-xs text-gray-400 py-2">Nenhuma tarefa pendente.</p>'
+        : data.luna.tasks.map(t => (
+          '<div class="py-2.5 flex items-center justify-between">' +
+            '<span class="text-sm font-medium text-[#1F2024]">• ' + t.title + '</span>' +
+            '<span class="text-xs text-[#6E6E77]">' + t.project + '</span></div>'
+        )).join('');
+
+      const docBox = document.getElementById('luna-docs-list');
+      docBox.innerHTML = data.luna.documents.length === 0
+        ? '<p class="text-xs text-gray-400">Nenhum PDF ou contrato arquivado ainda.</p>'
+        : data.luna.documents.map(d => (
+          '<div class="p-3 rounded-2xl bg-[#F4F5F8] flex items-center justify-between">' +
+            '<div><div class="text-xs font-bold text-[#1F2024]">📄 ' + d.title + '</div>' +
+            '<div class="text-[11px] text-[#6E6E77]">' + d.category + ' · ' + d.tags + '</div></div>' +
+            '<span class="text-[11px] font-semibold text-[#7A5FA0]">Guardado</span></div>'
+        )).join('');
+
+      // Rita NFS-e
+      const ritaBox = document.getElementById('rita-invoices-list');
+      ritaBox.innerHTML = data.rita.invoices.length === 0
+        ? '<p class="text-xs text-gray-400 py-2">Nenhuma Nota Fiscal emitida pela Rita neste mês.</p>'
+        : data.rita.invoices.map(inv => (
+          '<div class="py-3 flex items-center justify-between">' +
+            '<div><div class="text-sm font-semibold text-[#1F2024]">' + inv.invoiceNumber + ' · ' + inv.clientName + '</div>' +
+            '<div class="text-xs text-[#7C7C85]">' + inv.serviceDescription + ' (Imposto est.: R$ ' + brl(inv.taxAmount) + ')</div></div>' +
+            '<div class="text-sm font-bold text-[#1F2024]">R$ ' + brl(inv.amount) + '</div></div>'
+        )).join('');
+    }
+
+    function switchTab(tab) {
+      ['martin', 'sofi', 'luna', 'rita'].forEach(id => {
+        const el = document.getElementById('sec-' + id);
+        if (el) el.style.display = (tab === 'all' || tab === id) ? '' : 'none';
+      });
+    }
+
+    function openSimulatorModal() {
+      document.getElementById('sim-modal').classList.remove('hidden');
+    }
+    function closeSimulatorModal() {
+      document.getElementById('sim-modal').classList.add('hidden');
+    }
+
+    async function sendSimulatedMessage() {
+      const input = document.getElementById('sim-input');
+      const out = document.getElementById('sim-output');
+      const btn = document.getElementById('sim-btn');
+      const text = input.value.trim();
+      if (!text) return;
+
+      out.textContent = '⏳ Equipe processando...';
+      btn.disabled = true;
+
+      try {
+        const res = await fetch('/dev/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text })
+        });
+        const data = await res.json();
+        out.textContent = data.replyText || JSON.stringify(data, null, 2);
+        input.value = '';
+        await loadDashboard();
+      } catch (e) {
+        out.textContent = 'Erro ao simular: ' + e.message;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    loadDashboard();
+  </script>
+</body>
+</html>`;
+}

@@ -1,0 +1,27 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "assessoria-wpp",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-03-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "assessoria-db",
+      "database_id": "38d59968-3d2a-4fb7-8c57-d5fced557480"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "DRIVE_BUCKET",
+      "bucket_name": "assessoria-drive"
+    }
+  ],
+  "triggers": {
+    "crons": ["* * * * *"]
+  },
+  "vars": {
+    "DEFAULT_TIMEZONE": "America/Sao_Paulo",
+    "GEMINI_MODEL": "gemini-3.8-flash"
+  }
+}

@@ -1,0 +1,568 @@
+import { Hono } from 'hono';
+import { drizzle } from 'drizzle-orm/d1';
+import { eq } from 'drizzle-orm';
+import { users } from './db/schema';
+import { processAssistantTurn, type IncomingMedia } from './ai/gemini';
+import { renderVisualCardResponse } from './services/cards';
+import { getDashboardData, renderPwaDashboardHtml } from './services/dashboard';
+import { generateIosCalendarFeed } from './services/ical';
+import { buildMorningBriefingForUser, processScheduledJobs } from './services/scheduler';
+import {
+  downloadWhatsAppMedia,
+  sendWhatsAppDocumentBuffer,
+  sendWhatsAppImageBuffer,
+  sendWhatsAppText,
+} from './services/whatsapp';
+import type { Env } from './types';
+
+const app = new Hono<{ Bindings: Env }>();
+
+async function getOrCreateUser(
+  dbBinding: D1Database,
+  phone: string,
+  nameHint?: string,
+  defaultTimezone = 'America/Sao_Paulo'
+) {
+  const db = drizzle(dbBinding);
+  const existing = await db.select().from(users).where(eq(users.phone, phone));
+  if (existing[0]) return existing[0];
+
+  const token = crypto.randomUUID().replace(/-/g, '');
+  const created = await db
+    .insert(users)
+    .values({
+      phone,
+      name: nameHint || `Usuário ${phone.slice(-4)}`,
+      role: 'partner',
+      calendarToken: token,
+      timezone: defaultTimezone,
+      createdAt: new Date().toISOString(),
+    })
+    .returning();
+
+  return created[0];
+}
+
+/**
+ * Rota principal & Mapa da Equipe de Assessores
+ */
+app.get('/', (c) => {
+  return c.json({
+    service: 'Meu Assessor • Equipe de IA no WhatsApp (Martin, Sofi, Luna, Rita, Ítalo e Theo)',
+    status: 'online',
+    team: {
+      Martin: 'Diretor Financeiro (Gastos, Entradas, Limites 80%, Contas e Cards Donut)',
+      Sofi: 'Secretária Executiva (Agenda iOS .ics, Lembretes no WhatsApp)',
+      Luna: 'Tarefas, Listas do Casal e Drive Inteligente (Cloudflare R2)',
+      Rita: 'Fiscal & Faturamento (Emissão e Controle de NFS-e)',
+      Ítalo: 'Pesquisa de Preços, Viagens e Comparativos',
+      Theo: 'Coordenador da Operação & Resumo Matinal às 8h',
+    },
+    endpoints: {
+      pwaApp: '/app (Painel Web & App PWA para iOS)',
+      dashboardApi: '/api/dashboard (JSON em tempo real)',
+      webhookMeta: '/webhook (GET & POST - Texto, Áudio, Foto e PDF)',
+      iosCalendarFeed: '/calendar/:token.ics (Assinatura no Apple Calendar)',
+      cardPreviews: {
+        martinReceipt: '/cards/preview/receipt',
+        martinSummary: '/cards/preview/summary',
+        sofiAgenda: '/cards/preview/agenda',
+        lunaTasks: '/cards/preview/tasks',
+        ritaInvoice: '/cards/preview/invoice',
+      },
+      simulateChat: '/dev/chat (POST)',
+      simulateMorningBrief: '/dev/morning-brief (GET)',
+    },
+  });
+});
+
+/**
+ * Painel Web & App PWA para iOS (/app e /manifest.json)
+ */
+app.get('/app', (c) => {
+  return c.html(renderPwaDashboardHtml());
+});
+
+app.get('/privacy', (c) => {
+  return c.html(`<!DOCTYPE html>
+<html lang="pt-BR">
+<head><meta charset="UTF-8"><title>Política de Privacidade • Meu Assessor</title></head>
+<body style="font-family: sans-serif; max-width: 720px; margin: 40px auto; line-height: 1.6; color: #222; padding: 0 20px;">
+  <h1>Política de Privacidade e Termos de Uso • Meu Assessor</h1>
+  <p>O <strong>Meu Assessor</strong> é um assistente pessoal privado via WhatsApp operado em conformidade com a LGPD (Lei Geral de Proteção de Dados - Lei nº 13.709/2018).</p>
+  <h2>1. Coleta e Uso de Dados</h2>
+  <p>Coletamos apenas as mensagens, lembretes, eventos de calendário e registros financeiros enviados voluntariamente pelos usuários autorizados via WhatsApp para organização pessoal e familiar.</p>
+  <h2>2. Armazenamento e Segurança</h2>
+  <p>Os dados são armazenados de forma criptografada na infraestrutura da Cloudflare (Cloudflare D1 e R2) e jamais são vendidos ou compartilhados com terceiros para fins publicitários.</p>
+  <h2>3. Exclusão de Dados</h2>
+  <p>O usuário pode solicitar a exclusão integral de seus registros a qualquer momento enviando o comando de exclusão pelo próprio WhatsApp ou entrando em contato pelo e-mail do administrador.</p>
+</body>
+</html>`);
+});
+
+app.get('/manifest.json', (c) => {
+  return c.json({
+    name: 'Meu Assessor • Equipe de IA',
+    short_name: 'Meu Assessor',
+    start_url: '/app',
+    display: 'standalone',
+    background_color: '#F4F5F8',
+    theme_color: '#FFFFFF',
+  });
+});
+
+app.get('/api/dashboard', async (c) => {
+  const data = await getDashboardData(c.env);
+  return c.json(data);
+});
+
+/**
+ * Persistência da sessão Baileys (.wa_auth) no Cloudflare R2
+ * Protegida por header x-bridge-secret (usa WHATSAPP_VERIFY_TOKEN)
+ */
+const BRIDGE_AUTH_R2_KEY = 'bridge/wa_auth_snapshot.json';
+
+function isBridgeAuthorized(c: { req: { header: (name: string) => string | undefined }; env: Env }): boolean {
+  const expected = c.env.WHATSAPP_VERIFY_TOKEN || 'assessoria-casal-secret-token';
+  const provided = c.req.header('x-bridge-secret');
+  return Boolean(provided && provided === expected);
+}
+
+app.get('/api/bridge/auth', async (c) => {
+  if (!isBridgeAuthorized(c)) return c.text('Unauthorized', 401);
+  if (!c.env.DRIVE_BUCKET) return c.json({ files: {} });
+
+  const obj = await c.env.DRIVE_BUCKET.get(BRIDGE_AUTH_R2_KEY);
+  if (!obj) return c.json({ files: {} });
+
+  const text = await obj.text();
+  return new Response(text, {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  });
+});
+
+app.put('/api/bridge/auth', async (c) => {
+  if (!isBridgeAuthorized(c)) return c.text('Unauthorized', 401);
+  if (!c.env.DRIVE_BUCKET) return c.json({ ok: false, reason: 'no_r2' }, 500);
+
+  const bodyText = await c.req.text();
+  await c.env.DRIVE_BUCKET.put(BRIDGE_AUTH_R2_KEY, bodyText, {
+    httpMetadata: { contentType: 'application/json' },
+  });
+  return c.json({ ok: true });
+});
+
+/**
+ * 1. Verificação do Webhook Oficial da Meta (WhatsApp Cloud API)
+ */
+app.get('/webhook', (c) => {
+  const mode = c.req.query('hub.mode');
+  const token = c.req.query('hub.verify_token');
+  const challenge = c.req.query('hub.challenge');
+
+  if (mode === 'subscribe' && token === c.env.WHATSAPP_VERIFY_TOKEN) {
+    return c.text(challenge || '', 200);
+  }
+  return c.text('Forbidden', 403);
+});
+
+/**
+ * 2. Recebimento de Mensagens (Texto, Áudio, Fotos de Comprovantes e PDFs/Contratos para o Drive Inteligente)
+ */
+app.post('/webhook', async (c) => {
+  const body = (await c.req.json()) as any;
+  const entry = body?.entry?.[0];
+  const change = entry?.changes?.[0]?.value;
+
+  // Registra status de entrega/falha enviado pela Meta para diagnóstico
+  if (change?.statuses?.[0]) {
+    const st = change.statuses[0];
+    console.log('META_MESSAGE_STATUS:', JSON.stringify(st));
+    await c.env.DB.prepare('INSERT INTO webhook_logs (payload, created_at) VALUES (?, ?)')
+      .bind(JSON.stringify(st), new Date().toISOString())
+      .run();
+  }
+
+  const message = change?.messages?.[0];
+
+  if (!message) {
+    return c.json({ status: 'ignored' }, 200);
+  }
+
+  const fromPhone = String(message.from);
+  const profileName = change?.contacts?.[0]?.profile?.name || undefined;
+  const user = await getOrCreateUser(
+    c.env.DB,
+    fromPhone,
+    profileName,
+    c.env.DEFAULT_TIMEZONE
+  );
+
+  let textContent = '';
+  let incomingMedia: IncomingMedia | undefined;
+
+  if (message.type === 'text') {
+    textContent = message.text?.body || '';
+  } else if (message.type === 'audio' && message.audio?.id) {
+    const media = await downloadWhatsAppMedia(c.env, message.audio.id);
+    if (media) {
+      incomingMedia = {
+        type: 'audio',
+        base64: media.base64,
+        mimeType: media.mimeType,
+        whatsappMediaId: message.audio.id,
+      };
+    }
+  } else if (message.type === 'image' && message.image?.id) {
+    textContent = message.image?.caption || '';
+    const media = await downloadWhatsAppMedia(c.env, message.image.id);
+    if (media) {
+      const r2Key = `drive/${user.id}/${Date.now()}-image.jpg`;
+      if (c.env.DRIVE_BUCKET) {
+        await c.env.DRIVE_BUCKET.put(r2Key, media.buffer, {
+          httpMetadata: { contentType: media.mimeType },
+        });
+      }
+      incomingMedia = {
+        type: 'image',
+        base64: media.base64,
+        mimeType: media.mimeType,
+        fileName: 'imagem-whatsapp.jpg',
+        r2Key,
+        fileSize: media.buffer.byteLength,
+        whatsappMediaId: message.image.id,
+      };
+    }
+  } else if (message.type === 'document' && message.document?.id) {
+    textContent = message.document?.caption || '';
+    const fileName = message.document?.filename || 'documento.pdf';
+    const media = await downloadWhatsAppMedia(c.env, message.document.id);
+    if (media) {
+      const r2Key = `drive/${user.id}/${Date.now()}-${fileName}`;
+      if (c.env.DRIVE_BUCKET) {
+        await c.env.DRIVE_BUCKET.put(r2Key, media.buffer, {
+          httpMetadata: { contentType: media.mimeType },
+        });
+      }
+      incomingMedia = {
+        type: 'document',
+        base64: media.base64,
+        mimeType: media.mimeType,
+        fileName,
+        r2Key,
+        fileSize: media.buffer.byteLength,
+        whatsappMediaId: message.document.id,
+      };
+    }
+  } else {
+    await sendWhatsAppText(
+      c.env,
+      fromPhone,
+      '*Theo*\nEu e a equipe entendemos *texto*, *áudio*, *fotos de comprovantes* e *arquivos PDF/documentos*! 😊'
+    );
+    return c.json({ status: 'unsupported_type' }, 200);
+  }
+
+  c.executionCtx.waitUntil(
+    (async () => {
+      try {
+        const result = await processAssistantTurn(
+          c.env,
+          user,
+          textContent,
+          incomingMedia
+        );
+
+        // 1. Envia a resposta assinada pelo assessor (Martin, Sofi, Luna, Rita, Ítalo ou Theo)
+        await sendWhatsAppText(c.env, fromPhone, result.replyText);
+
+        // 2. Envia os Cards Visuais em PNG gerados pelos especialistas
+        for (const card of result.visualCards) {
+          const imgResponse = await renderVisualCardResponse(card);
+          const pngBuffer = await imgResponse.arrayBuffer();
+          await sendWhatsAppImageBuffer(c.env, fromPhone, pngBuffer);
+        }
+
+        // 3. Se a Luna resgatou um documento do Drive Inteligente (R2), envia o PDF direto no WhatsApp
+        if (c.env.DRIVE_BUCKET && result.documentsToSend.length > 0) {
+          for (const doc of result.documentsToSend) {
+            const obj = await c.env.DRIVE_BUCKET.get(doc.r2Key);
+            if (obj) {
+              const buf = await obj.arrayBuffer();
+              await sendWhatsAppDocumentBuffer(
+                c.env,
+                fromPhone,
+                buf,
+                doc.fileName,
+                doc.mimeType,
+                `📄 ${doc.title}`
+              );
+            }
+          }
+        }
+      } catch (err) {
+        console.error('Erro ao processar mensagem na equipe de IA:', err);
+        await sendWhatsAppText(
+          c.env,
+          fromPhone,
+          '*Theo*\nOps! Tivemos uma instabilidade rápida ao processar seu pedido. Pode tentar novamente?'
+        );
+      }
+    })()
+  );
+
+  return c.json({ status: 'processing' }, 200);
+});
+
+/**
+ * 3. Feed de Assinatura Nativa do Apple Calendar para iOS (.ics)
+ */
+app.get('/calendar/:filename', async (c) => {
+  const filename = c.req.param('filename');
+  const token = filename.replace(/\.ics$/i, '');
+
+  const icsContent = await generateIosCalendarFeed(c.env.DB, token);
+  if (!icsContent) {
+    return c.text('Calendário não encontrado', 404);
+  }
+
+  return new Response(icsContent, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/calendar; charset=utf-8',
+      'Content-Disposition': 'inline; filename="meu-assessor.ics"',
+      'Cache-Control': 'no-cache, no-store, must-revalidate',
+    },
+  });
+});
+
+/**
+ * 4. Previews dos 5 Cards Visuais em PNG (Martin, Sofi, Luna e Rita)
+ */
+app.get('/cards/preview/receipt', async () => {
+  return await renderVisualCardResponse({
+    type: 'receipt',
+    advisor: 'Martin',
+    data: {
+      type: 'expense',
+      amount: 84.9,
+      description: 'Mercado',
+      category: 'Alimentação',
+      paymentMethod: 'Débito',
+      scope: 'couple',
+      occurredAt: new Date().toISOString().slice(0, 10),
+    },
+  });
+});
+
+app.get('/cards/preview/summary', async () => {
+  return await renderVisualCardResponse({
+    type: 'monthly_summary',
+    advisor: 'Martin',
+    data: {
+      yearMonth: '2026-11',
+      totalIncome: 6200.0,
+      totalExpense: 2847.3,
+      balance: 3352.7,
+      byCategory: {
+        Casa: 1470.0,
+        Alimentação: 704.9,
+        Transporte: 320.0,
+        Outros: 352.4,
+      },
+      latestTransaction: {
+        type: 'expense',
+        amount: 84.9,
+        description: 'Mercado',
+        category: 'Alimentação',
+      },
+      scope: 'couple',
+    },
+  });
+});
+
+app.get('/cards/preview/agenda', async () => {
+  return await renderVisualCardResponse({
+    type: 'agenda_event',
+    advisor: 'Sofi',
+    data: {
+      newEvent: {
+        title: 'Consulta Dentista',
+        startAt: `${new Date().toISOString().slice(0, 10)}T15:00:00`,
+        location: 'Clínica Sorriso • Sala 402',
+        scope: 'personal',
+      },
+      autoReminderCreated: true,
+    },
+  });
+});
+
+app.get('/cards/preview/tasks', async () => {
+  return await renderVisualCardResponse({
+    type: 'tasks_overview',
+    advisor: 'Luna',
+    data: {
+      tasks: [
+        { title: 'Revisar contrato do apartamento', project: 'Moradia', priority: 'high' },
+        { title: 'Renovar seguro do carro', project: 'Rotina', priority: 'normal' },
+        { title: 'Comprar passagens de férias', project: 'Viagem', priority: 'normal' },
+      ],
+    },
+  });
+});
+
+app.get('/cards/preview/invoice', async () => {
+  return await renderVisualCardResponse({
+    type: 'invoice_nfse',
+    advisor: 'Rita',
+    data: {
+      invoice: {
+        invoiceNumber: 'NFSE-2026-0042',
+        clientName: 'Tech Solutions Ltda',
+        serviceDescription: 'Consultoria & Desenvolvimento',
+        amount: 4500.0,
+        taxAmount: 270.0,
+        issuedAt: new Date().toISOString().slice(0, 10),
+      },
+    },
+  });
+});
+
+/**
+ * 5. Simulação Local de Conversa e Resumo Matinal
+ */
+app.post('/dev/chat', async (c) => {
+  try {
+    const body = (await c.req.json()) as {
+      phone?: string;
+      name?: string;
+      text: string;
+      media?: IncomingMedia;
+      includeCardPngBase64?: boolean;
+    };
+
+    const phone = body.phone || '556791939487';
+    const user = await getOrCreateUser(
+      c.env.DB,
+      phone,
+      body.name || 'Rafaela',
+      c.env.DEFAULT_TIMEZONE
+    );
+
+    // Se vier mídia de documento/imagem pela bridge QR Code, salva no R2 do Drive Inteligente
+    let mediaToProcess = body.media;
+    if (mediaToProcess && (mediaToProcess.type === 'document' || mediaToProcess.type === 'image')) {
+      const ext = mediaToProcess.type === 'document' ? 'pdf' : 'jpg';
+      const fileName = mediaToProcess.fileName || `arquivo-${Date.now()}.${ext}`;
+      const r2Key = `drive/${user.id}/${Date.now()}-${fileName}`;
+      const binStr = atob(mediaToProcess.base64);
+      const bytes = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i++) {
+        bytes[i] = binStr.charCodeAt(i);
+      }
+      if (c.env.DRIVE_BUCKET) {
+        await c.env.DRIVE_BUCKET.put(r2Key, bytes.buffer, {
+          httpMetadata: { contentType: mediaToProcess.mimeType },
+        });
+      }
+      mediaToProcess = {
+        ...mediaToProcess,
+        fileName,
+        r2Key,
+        fileSize: bytes.byteLength,
+      };
+    }
+
+    const result = await processAssistantTurn(c.env, user, body.text, mediaToProcess);
+
+    // Se solicitado pela Bridge QR Code, já renderiza os Cards Visuais em PNG Base64 e anexa os arquivos do R2
+    const renderedCardsBase64: Array<{ type: string; advisor: string; pngBase64: string }> = [];
+    if (body.includeCardPngBase64 && result.visualCards.length > 0) {
+      for (const card of result.visualCards) {
+        const imgRes = await renderVisualCardResponse(card);
+        const buf = await imgRes.arrayBuffer();
+        let binary = '';
+        const bytes = new Uint8Array(buf);
+        for (let i = 0; i < bytes.byteLength; i++) {
+          binary += String.fromCharCode(bytes[i]);
+        }
+        renderedCardsBase64.push({
+          type: card.type,
+          advisor: card.advisor,
+          pngBase64: btoa(binary),
+        });
+      }
+    }
+
+    const renderedDocumentsBase64: Array<{
+      title: string;
+      fileName: string;
+      mimeType: string;
+      base64: string;
+    }> = [];
+    if (body.includeCardPngBase64 && c.env.DRIVE_BUCKET && result.documentsToSend.length > 0) {
+      for (const doc of result.documentsToSend) {
+        const obj = await c.env.DRIVE_BUCKET.get(doc.r2Key);
+        if (obj) {
+          const buf = await obj.arrayBuffer();
+          let binary = '';
+          const bytes = new Uint8Array(buf);
+          for (let i = 0; i < bytes.byteLength; i++) {
+            binary += String.fromCharCode(bytes[i]);
+          }
+          renderedDocumentsBase64.push({
+            title: doc.title,
+            fileName: doc.fileName,
+            mimeType: doc.mimeType,
+            base64: btoa(binary),
+          });
+        }
+      }
+    }
+
+    return c.json({
+      user: {
+        id: user.id,
+        name: user.name,
+        phone: user.phone,
+        iosCalendarUrl: `/calendar/${user.calendarToken}.ics`,
+      },
+      ...result,
+      renderedCardsBase64,
+      renderedDocumentsBase64,
+    });
+  } catch (err: any) {
+    console.error('Erro em /dev/chat:', err);
+    return c.json(
+      {
+        error: true,
+        message: err?.message || String(err),
+        stack: err?.stack,
+      },
+      500
+    );
+  }
+});
+
+app.get('/dev/morning-brief', async (c) => {
+  const user = await getOrCreateUser(
+    c.env.DB,
+    '5511999999999',
+    'Você',
+    c.env.DEFAULT_TIMEZONE
+  );
+  const briefing = await buildMorningBriefingForUser(c.env, user);
+  return c.json({ briefing });
+});
+
+export default {
+  fetch: app.fetch,
+  async scheduled(
+    _controller: ScheduledController,
+    env: Env,
+    ctx: ExecutionContext
+  ) {
+    ctx.waitUntil(processScheduledJobs(env));
+  },
+};

@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: meu-assessor-wpp-bridge
+    runtime: node
+    plan: free
+    buildCommand: npm install --omit=dev
+    startCommand: npm run whatsapp
+    healthCheckPath: /health
+    envVars:
+      - key: WORKER_BASE_URL
+        value: https://assessoria-wpp.rafavergottii.workers.dev
+      - key: BRIDGE_SECRET
+        value: assessoria-casal-secret-token

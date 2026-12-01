@@ -1,0 +1,7 @@
+# Chave gratuita do Google AI Studio (https://aistudio.google.com/apikey)
+GEMINI_API_KEY="SUA_CHAVE_GEMINI_AQUI"
+
+# Credenciais da API Oficial da Meta (WhatsApp Cloud API)
+WHATSAPP_TOKEN="SEU_TOKEN_PERMANENTE_OU_TEMPORARIO_META"
+WHATSAPP_PHONE_NUMBER_ID="ID_DO_NUMERO_DE_TELEFONE_META"
+WHATSAPP_VERIFY_TOKEN="assessoria-casal-secret-token"

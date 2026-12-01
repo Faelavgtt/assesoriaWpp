@@ -1,0 +1,29 @@
+{
+  "name": "assessoria-wpp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:migrate:local": "wrangler d1 execute assessoria-db --local --file=./migrations/0001_init.sql",
+    "db:migrate:remote": "wrangler d1 execute assessoria-db --remote --file=./migrations/0001_init.sql",
+    "typecheck": "tsc --noEmit",
+    "whatsapp": "node bridge/whatsapp-qr.mjs"
+  },
+  "dependencies": {
+    "@google/genai": "^2.29.1",
+    "@whiskeysockets/baileys": "^7.0.0-rc14",
+    "drizzle-orm": "^0.41.0",
+    "hono": "^4.7.4",
+    "pino": "^10.4.0",
+    "qrcode": "^1.5.4",
+    "workers-og": "^0.0.26"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261127.1",
+    "drizzle-kit": "^0.30.5",
+    "typescript": "^5.8.2",
+    "wrangler": "^4.4.0"
+  }
+}
