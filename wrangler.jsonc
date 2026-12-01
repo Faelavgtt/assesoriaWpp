@@ -22,6 +22,7 @@
   },
   "vars": {
     "DEFAULT_TIMEZONE": "America/Sao_Paulo",
-    "GEMINI_MODEL": "gemini-3.8-flash"
+    "GEMINI_MODEL": "gemini-3.8-flash",
+    "BRIDGE_HEALTH_URL": "https://assesoriawpp.onrender.com/health"
   }
 }

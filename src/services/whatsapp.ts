@@ -26,13 +26,36 @@ export function normalizeBrazilWhatsAppPhone(phone: string): string {
 }
 
 /**
- * Envia uma mensagem de texto pela API Oficial da Meta (WhatsApp Cloud API)
+ * Envia uma mensagem de texto:
+ * - Se BRIDGE_HEALTH_URL estiver configurado (Render Baileys), envia direto pelo conector no grupo "Meu Assessor"
+ * - Caso contrário, usa a API Oficial da Meta (WhatsApp Cloud API)
  */
 export async function sendWhatsAppText(
   env: Env,
   toPhone: string,
   text: string
 ): Promise<void> {
+  if (env.BRIDGE_HEALTH_URL) {
+    const bridgeBase = env.BRIDGE_HEALTH_URL.replace(/\/health\/?$/, '');
+    const secret = env.WHATSAPP_VERIFY_TOKEN || 'assessoria-casal-secret-token';
+    const res = await fetch(`${bridgeBase}/send`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-bridge-secret': secret,
+      },
+      body: JSON.stringify({
+        toPhone: normalizeBrazilWhatsAppPhone(toPhone),
+        text,
+        preferGroup: true,
+      }),
+    });
+    if (!res.ok) {
+      console.error('Erro ao enviar mensagem via Render Bridge:', await res.text());
+    }
+    return;
+  }
+
   const targetPhone = normalizeBrazilWhatsAppPhone(toPhone);
   if (!env.WHATSAPP_TOKEN || !env.WHATSAPP_PHONE_NUMBER_ID) {
     console.log(`[DEV WhatsApp -> ${targetPhone}]:\n${text}`);

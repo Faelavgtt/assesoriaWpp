@@ -29,6 +29,8 @@ const sentByBotMessageIds = new Set();
 let currentQrDataUrl = null;
 let isConnected = false;
 let connectedPhone = null;
+let activeSock = null;
+let assessorGroupJid = null;
 let syncTimer = null;
 
 function extractTextFromMessage(msg) {
@@ -127,9 +129,75 @@ function startHttpServer() {
           status: 'ok',
           connected: isConnected,
           phone: connectedPhone,
+          groupLinked: Boolean(assessorGroupJid),
           timestamp: new Date().toISOString(),
         })
       );
+      return;
+    }
+
+    if (url.startsWith('/send') && req.method === 'POST') {
+      const providedSecret = req.headers['x-bridge-secret'];
+      if (providedSecret !== BRIDGE_SECRET) {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Unauthorized' }));
+        return;
+      }
+
+      let rawBody = '';
+      req.on('data', (chunk) => {
+        rawBody += chunk;
+      });
+      req.on('end', async () => {
+        try {
+          const payload = JSON.parse(rawBody || '{}');
+          if (!activeSock || !isConnected) {
+            res.writeHead(503, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'WhatsApp não conectado' }));
+            return;
+          }
+
+          // Procura o grupo "Meu Assessor" se ainda não estiver em cache
+          if (!assessorGroupJid && payload.preferGroup !== false) {
+            try {
+              const allGroups = await activeSock.groupFetchAllParticipating();
+              for (const [jid, meta] of Object.entries(allGroups || {})) {
+                if ((meta?.subject || '').toLowerCase().includes('assessor')) {
+                  assessorGroupJid = jid;
+                  break;
+                }
+              }
+            } catch (e) {
+              console.warn('Não foi possível listar grupos:', e);
+            }
+          }
+
+          const targetJid =
+            (payload.preferGroup !== false && assessorGroupJid) ||
+            (payload.toPhone
+              ? `${String(payload.toPhone).replace(/\D/g, '')}@s.whatsapp.net`
+              : null);
+
+          if (!targetJid || !payload.text) {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'Destino ou texto ausente' }));
+            return;
+          }
+
+          const sent = await activeSock.sendMessage(targetJid, {
+            text: payload.text,
+          });
+          if (sent?.key?.id) sentByBotMessageIds.add(sent.key.id);
+
+          console.log(`⏰ [Lembrete/Proativo enviado -> ${targetJid}]`);
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: true, targetJid }));
+        } catch (err) {
+          console.error('Erro em POST /send:', err);
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: String(err) }));
+        }
+      });
       return;
     }
 
@@ -211,6 +279,7 @@ async function startWhatsAppQrBridge() {
     browser: ['Meu Assessor (Grupo Casal)', 'Safari', '1.0.0'],
     markOnlineOnConnect: false,
   });
+  activeSock = sock;
 
   sock.ev.on('creds.update', async () => {
     await saveCreds();
@@ -300,6 +369,7 @@ async function startWhatsAppQrBridge() {
           }
           if (subject.includes('assessor')) {
             isAssessorGroup = true;
+            assessorGroupJid = remoteJid;
           }
         }
 

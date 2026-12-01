@@ -6,6 +6,7 @@ import {
   documents,
   events,
   invoices,
+  reminders,
   sharedListItems,
   tasks,
   transactions,
@@ -25,6 +26,7 @@ export async function getDashboardData(env: Env) {
     allBudgets,
     allBills,
     allEvents,
+    allReminders,
     allTasks,
     allListItems,
     allDocs,
@@ -35,6 +37,7 @@ export async function getDashboardData(env: Env) {
     db.select().from(categoryBudgets),
     db.select().from(bills).orderBy(asc(bills.dueDate)),
     db.select().from(events).orderBy(asc(events.startAt)),
+    db.select().from(reminders).orderBy(asc(reminders.remindAt)),
     db.select().from(tasks).orderBy(asc(tasks.dueDate)),
     db.select().from(sharedListItems).where(eq(sharedListItems.done, false)),
     db.select().from(documents).orderBy(desc(documents.createdAt)),
@@ -67,6 +70,7 @@ export async function getDashboardData(env: Env) {
     },
     agenda: {
       events: allEvents.slice(0, 20),
+      reminders: allReminders,
     },
     luna: {
       tasks: allTasks,
@@ -149,6 +153,9 @@ export function renderPwaDashboardHtml(): string {
       <button onclick="switchTab('sofi')" id="tab-sofi" class="tab-btn px-4 py-2.5 rounded-2xl text-xs font-semibold bg-white text-[#55565E] whitespace-nowrap">
         📅 Sofi (Agenda iOS)
       </button>
+      <button onclick="switchTab('reminders')" id="tab-reminders" class="tab-btn px-4 py-2.5 rounded-2xl text-xs font-semibold bg-white text-[#55565E] whitespace-nowrap">
+        ⏰ Lembretes
+      </button>
       <button onclick="switchTab('luna')" id="tab-luna" class="tab-btn px-4 py-2.5 rounded-2xl text-xs font-semibold bg-white text-[#55565E] whitespace-nowrap">
         📁 Luna (Tarefas & Drive)
       </button>
@@ -199,13 +206,32 @@ export function renderPwaDashboardHtml(): string {
               <h2 class="text-base font-bold text-[#1F2024]">Últimos registros</h2>
               <a href="/cards/preview/summary" target="_blank" class="text-xs font-semibold text-[#7A5FA0] hover:underline">Ver Card PNG ↗</a>
             </div>
-            <div id="fin-tx-list" class="divide-y divide-gray-100 max-h-72 overflow-y-auto"></div>
+            <div id="fin-tx-list" class="divide-y divide-gray-100 max-h-56 overflow-y-auto"></div>
+            <div class="mt-5 pt-4 border-t border-gray-100">
+              <h3 class="text-xs font-semibold uppercase tracking-wider text-[#7C7C85] mb-2">Contas a Vencer</h3>
+              <div id="fin-bills-list" class="divide-y divide-gray-100 max-h-40 overflow-y-auto"></div>
+            </div>
           </div>
           <div class="mt-5 pt-4 border-t border-gray-100">
             <span class="text-xs text-[#7A5FA0] font-medium">✓ Sincronizado automaticamente via WhatsApp</span>
           </div>
         </div>
 
+      </div>
+    </section>
+
+    <!-- SEÇÃO LEMBRETES PROGRAMADOS (SOFI) -->
+    <section id="sec-reminders" class="glass-card p-6">
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <span class="px-2.5 py-1 rounded-lg bg-[#F4F0FA] text-[#6E598C] text-[11px] font-semibold">Sofi • Avisos Automáticos no WhatsApp</span>
+          <h2 class="text-lg font-bold text-[#1F2024] mt-1.5">⏰ Lembretes Programados</h2>
+        </div>
+        <span id="reminders-count" class="px-3 py-1 rounded-xl bg-[#F4F5F8] text-xs font-semibold text-[#55565E]">0 pendentes</span>
+      </div>
+      <div id="sofi-reminders-list" class="divide-y divide-gray-100"></div>
+      <div class="mt-4 pt-3 border-t border-gray-100">
+        <span class="text-xs text-[#7A5FA0] font-medium">✓ A Sofi envia cada lembrete automaticamente no grupo Meu Assessor no WhatsApp na hora marcada.</span>
       </div>
     </section>
 
@@ -332,6 +358,36 @@ export function renderPwaDashboardHtml(): string {
             (tx.type === 'income' ? '+ ' : '') + 'R$ ' + brl(tx.amount) + '</div></div>'
         )).join('');
 
+      // Contas a Vencer (Martin)
+      const billsBox = document.getElementById('fin-bills-list');
+      billsBox.innerHTML = !data.finance.bills || data.finance.bills.length === 0
+        ? '<p class="text-xs text-gray-400 py-2">Nenhuma conta a vencer cadastrada.</p>'
+        : data.finance.bills.map(b => (
+          '<div class="py-2.5 flex items-center justify-between">' +
+            '<div><div class="text-sm font-semibold text-[#1F2024]">' + b.title + '</div>' +
+            '<div class="text-xs text-[#7C7C85]">Vence em ' + b.dueDate.split('-').reverse().join('/') + ' · ' + (b.status === 'paid' ? 'Pago ✅' : 'Pendente') + '</div></div>' +
+            '<div class="text-sm font-bold text-[#1F2024]">R$ ' + brl(b.amount) + '</div></div>'
+        )).join('');
+
+      // Lembretes (Sofi)
+      const remBox = document.getElementById('sofi-reminders-list');
+      const remList = (data.agenda && data.agenda.reminders) || [];
+      const pendingRemCount = remList.filter(r => r.status === 'pending').length;
+      document.getElementById('reminders-count').textContent = pendingRemCount + ' pendente(s)';
+      const recMap = { none: 'Único', daily: 'Diário', weekly: 'Semanal', monthly: 'Mensal' };
+      remBox.innerHTML = remList.length === 0
+        ? '<p class="text-xs text-gray-400 py-3">Nenhum lembrete programado ainda. Diga no WhatsApp: "Me lembra de..."</p>'
+        : remList.map(r => {
+            const dt = r.remindAt ? new Date(r.remindAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+            const badge = r.status === 'sent'
+              ? '<span class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[11px] font-semibold">Enviado ✓</span>'
+              : '<span class="px-2.5 py-1 rounded-lg bg-[#F4F0FA] text-[#6E598C] text-[11px] font-semibold">Programado</span>';
+            return '<div class="py-3 flex items-center justify-between gap-3">' +
+              '<div><div class="text-sm font-semibold text-[#1F2024]">⏰ ' + r.text + '</div>' +
+              '<div class="text-xs text-[#7C7C85] mt-0.5">' + dt + ' · ' + (recMap[r.recurrence] || 'Único') + '</div></div>' +
+              badge + '</div>';
+          }).join('');
+
       // Agenda Sofi
       const evBox = document.getElementById('sofi-events-list');
       evBox.innerHTML = data.agenda.events.length === 0
@@ -384,9 +440,18 @@ export function renderPwaDashboardHtml(): string {
     }
 
     function switchTab(tab) {
-      ['martin', 'sofi', 'luna', 'rita'].forEach(id => {
+      ['martin', 'reminders', 'sofi', 'luna', 'rita'].forEach(id => {
         const el = document.getElementById('sec-' + id);
         if (el) el.style.display = (tab === 'all' || tab === id) ? '' : 'none';
+      });
+      ['all', 'martin', 'sofi', 'reminders', 'luna', 'rita'].forEach(id => {
+        const btn = document.getElementById('tab-' + id);
+        if (!btn) return;
+        if (id === tab) {
+          btn.className = 'tab-btn px-4 py-2.5 rounded-2xl text-xs font-semibold bg-[#1F2024] text-white whitespace-nowrap';
+        } else {
+          btn.className = 'tab-btn px-4 py-2.5 rounded-2xl text-xs font-semibold bg-white text-[#55565E] whitespace-nowrap';
+        }
       });
     }
 
