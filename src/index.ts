@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { drizzle } from 'drizzle-orm/d1';
 import { eq } from 'drizzle-orm';
-import { users } from './db/schema';
+import { users, transactions, bills } from './db/schema';
 import { processAssistantTurn, type IncomingMedia } from './ai/gemini';
 import { renderVisualCardResponse } from './services/cards';
 import { getDashboardData, renderPwaDashboardHtml } from './services/dashboard';
@@ -114,6 +114,82 @@ app.get('/manifest.json', (c) => {
 app.get('/api/dashboard', async (c) => {
   const data = await getDashboardData(c.env);
   return c.json(data);
+});
+
+/**
+ * Lançamento rápido direto pelo painel nas Contas Individuais (Banco da Rafaela ou Banco do Ahmed)
+ */
+app.post('/api/individual/entry', async (c) => {
+  const body = (await c.req.json()) as {
+    owner: 'Rafaela' | 'Ahmed';
+    kind: 'expense' | 'income' | 'bill';
+    description: string;
+    amount: number;
+    category?: string;
+    paymentMethod?: string;
+    date?: string;
+  };
+
+  const db = drizzle(c.env.DB);
+  const allUsers = await db.select().from(users);
+  let targetUser = allUsers.find(
+    (u) => u.name.toLowerCase() === String(body.owner || '').toLowerCase()
+  );
+
+  if (!targetUser) {
+    const defaultPhone = body.owner === 'Rafaela' ? '556791939487' : '554598238892';
+    targetUser = await getOrCreateUser(
+      c.env.DB,
+      defaultPhone,
+      body.owner,
+      c.env.DEFAULT_TIMEZONE
+    );
+  }
+
+  const nowIso = new Date().toISOString();
+  const dateStr = body.date || nowIso.slice(0, 10);
+
+  if (body.kind === 'bill') {
+    const inserted = await db
+      .insert(bills)
+      .values({
+        userId: targetUser.id,
+        scope: 'personal',
+        title: body.description || 'Conta individual',
+        amount: Number(body.amount || 0),
+        category: body.category || 'Outros',
+        dueDate: dateStr,
+        status: 'pending',
+        createdAt: nowIso,
+      })
+      .returning();
+    return c.json({ ok: true, kind: 'bill', item: inserted[0] });
+  }
+
+  const inserted = await db
+    .insert(transactions)
+    .values({
+      userId: targetUser.id,
+      scope: 'personal',
+      type: body.kind === 'income' ? 'income' : 'expense',
+      amount: Number(body.amount || 0),
+      description: body.description || 'Lançamento individual',
+      category: body.category || 'Outros',
+      paymentMethod: body.paymentMethod || 'Pix',
+      occurredAt: dateStr,
+      createdAt: nowIso,
+    })
+    .returning();
+
+  return c.json({ ok: true, kind: body.kind, item: inserted[0] });
+});
+
+app.post('/api/individual/bills/:id/pay', async (c) => {
+  const id = Number(c.req.param('id'));
+  if (!id) return c.json({ ok: false }, 400);
+  const db = drizzle(c.env.DB);
+  await db.update(bills).set({ status: 'paid' }).where(eq(bills.id, id));
+  return c.json({ ok: true });
 });
 
 /**

@@ -72,7 +72,12 @@ export const ASSISTANT_TOOLS = [
         scope: {
           type: 'string',
           enum: ['personal', 'couple'],
-          description: '"personal" para individual, "couple" para compartilhado do casal.',
+          description: '"personal" para conta individual (Rafaela ou Ahmed), "couple" para conta compartilhada do casal.',
+        },
+        ownerName: {
+          type: 'string',
+          enum: ['Rafaela', 'Ahmed'],
+          description: 'Opcional: se estiver lançando na conta individual de uma pessoa específica (Rafaela ou Ahmed), informe o nome.',
         },
         occurredAt: {
           type: 'string',
@@ -127,7 +132,7 @@ export const ASSISTANT_TOOLS = [
     type: 'function' as const,
     name: 'martin_manage_bills',
     description:
-      '[MARTIN - Financeiro] Cadastra, lista ou marca como paga uma conta/fatura com vencimento (ex: Conta de Luz, Condomínio, Fatura Nubank).',
+      '[MARTIN - Financeiro] Cadastra, lista ou marca como paga uma conta/fatura com vencimento (ex: Conta de Luz, Condomínio, Fatura Nubank), podendo ser individual (Rafaela ou Ahmed) ou do casal.',
     parameters: {
       type: 'object',
       properties: {
@@ -137,7 +142,7 @@ export const ASSISTANT_TOOLS = [
         },
         title: {
           type: 'string',
-          description: 'Nome da conta ou fatura (ex: Conta de Luz)',
+          description: 'Nome da conta ou fatura (ex: Conta de Luz, Parcela Carro)',
         },
         amount: {
           type: 'number',
@@ -150,6 +155,16 @@ export const ASSISTANT_TOOLS = [
         category: {
           type: 'string',
           description: 'Categoria da conta',
+        },
+        scope: {
+          type: 'string',
+          enum: ['personal', 'couple'],
+          description: '"personal" para conta individual (banco da Rafaela ou do Ahmed), "couple" para conta compartilhada do casal.',
+        },
+        ownerName: {
+          type: 'string',
+          enum: ['Rafaela', 'Ahmed'],
+          description: 'Opcional: dono da conta individual (Rafaela ou Ahmed). Se omitido, usa quem mandou a mensagem.',
         },
       },
       required: ['action'],
@@ -387,6 +402,21 @@ export const ASSISTANT_TOOLS = [
 ];
 
 /**
+ * Resolve o userId alvo quando o usuário menciona explicitamente "Rafaela" ou "Ahmed"
+ */
+async function resolveOwnerUser(
+  db: ReturnType<typeof drizzle>,
+  defaultUser: typeof users.$inferSelect,
+  ownerName?: unknown
+): Promise<typeof users.$inferSelect> {
+  if (!ownerName) return defaultUser;
+  const target = String(ownerName).trim().toLowerCase();
+  const all = await db.select().from(users);
+  const found = all.find((u) => u.name.toLowerCase().includes(target));
+  return found || defaultUser;
+}
+
+/**
  * Executa a ferramenta acionada pelo especialista correspondente
  */
 export async function executeToolCall(
@@ -402,18 +432,19 @@ export async function executeToolCall(
     // ======================== MARTIN ========================
     case 'martin_record_transaction': {
       ctx.onAdvisorActive('Martin');
+      const targetUser = await resolveOwnerUser(db, user, args.ownerName);
       const type = String(args.type || 'expense');
       const amount = Number(args.amount || 0);
       const description = String(args.description || 'Lançamento');
       const category = String(args.category || 'Outros');
       const paymentMethod = String(args.paymentMethod || 'Débito');
-      const scope = String(args.scope || 'couple');
+      const scope = String(args.scope || 'personal');
       const occurredAt = String(args.occurredAt || nowIso.slice(0, 10));
 
       const inserted = await db
         .insert(transactions)
         .values({
-          userId: user.id,
+          userId: targetUser.id,
           type,
           amount,
           description,
@@ -437,7 +468,7 @@ export async function executeToolCall(
           paymentMethod,
           scope,
           occurredAt,
-          userName: user.name,
+          userName: targetUser.name,
         },
       });
 
@@ -613,16 +644,18 @@ export async function executeToolCall(
       const action = String(args.action || 'list');
 
       if (action === 'add') {
+        const targetUser = await resolveOwnerUser(db, user, args.ownerName);
         const title = String(args.title || 'Conta');
         const amount = Number(args.amount || 0);
         const dueDate = String(args.dueDate || nowIso.slice(0, 10));
         const category = String(args.category || 'Casa');
+        const scope = String(args.scope || 'personal');
 
         const inserted = await db
           .insert(bills)
           .values({
-            userId: user.id,
-            scope: 'couple',
+            userId: targetUser.id,
+            scope,
             title,
             amount,
             category,
@@ -635,6 +668,7 @@ export async function executeToolCall(
         return {
           status: 'success',
           advisor: 'Martin',
+          owner: scope === 'couple' ? 'Casal' : targetUser.name,
           bill: inserted[0],
         };
       }

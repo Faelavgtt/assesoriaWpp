@@ -57,6 +57,42 @@ export async function getDashboardData(env: Env) {
     }
   }
 
+  // Separa os bancos individuais de Rafaela e Ahmed
+  const rafaUser = allUsers.find((u) => u.name.toLowerCase().includes('rafa'));
+  const ahmedUser = allUsers.find(
+    (u) =>
+      u.name.toLowerCase().includes('ahmed') ||
+      u.name.toLowerCase().includes('mobem') ||
+      (rafaUser && u.id !== rafaUser.id)
+  );
+
+  function buildIndividualLedger(targetUser: typeof users.$inferSelect | undefined, fallbackName: string) {
+    const uid = targetUser?.id;
+    const personTx = uid
+      ? allTx.filter((t) => t.userId === uid && t.scope === 'personal')
+      : [];
+    const personBills = uid
+      ? allBills.filter((b) => b.userId === uid && b.scope === 'personal')
+      : [];
+
+    let income = 0;
+    let expense = 0;
+    for (const tx of personTx) {
+      if (tx.type === 'income') income += tx.amount;
+      else expense += tx.amount;
+    }
+
+    return {
+      name: targetUser?.name || fallbackName,
+      userId: uid || null,
+      totalIncome: income,
+      totalExpense: expense,
+      balance: income - expense,
+      transactions: personTx.slice(0, 20),
+      bills: personBills,
+    };
+  }
+
   return {
     users: allUsers,
     finance: {
@@ -67,6 +103,10 @@ export async function getDashboardData(env: Env) {
       transactions: allTx.slice(0, 25),
       budgets: allBudgets,
       bills: allBills,
+    },
+    individual: {
+      rafaela: buildIndividualLedger(rafaUser, 'Rafaela'),
+      ahmed: buildIndividualLedger(ahmedUser, 'Ahmed'),
     },
     agenda: {
       events: allEvents.slice(0, 20),
@@ -148,7 +188,10 @@ export function renderPwaDashboardHtml(): string {
         ✨ Visão Geral (Theo)
       </button>
       <button onclick="switchTab('martin')" id="tab-martin" class="tab-btn px-4 py-2.5 rounded-2xl text-xs font-semibold bg-white text-[#55565E] whitespace-nowrap">
-        💜 Martin (Financeiro)
+        💜 Martin (Casal / Geral)
+      </button>
+      <button onclick="switchTab('individual')" id="tab-individual" class="tab-btn px-4 py-2.5 rounded-2xl text-xs font-semibold bg-white text-[#55565E] whitespace-nowrap">
+        👤 Contas Individuais
       </button>
       <button onclick="switchTab('sofi')" id="tab-sofi" class="tab-btn px-4 py-2.5 rounded-2xl text-xs font-semibold bg-white text-[#55565E] whitespace-nowrap">
         📅 Sofi (Agenda iOS)
@@ -214,6 +257,87 @@ export function renderPwaDashboardHtml(): string {
           </div>
           <div class="mt-5 pt-4 border-t border-gray-100">
             <span class="text-xs text-[#7A5FA0] font-medium">✓ Sincronizado automaticamente via WhatsApp</span>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- SEÇÃO CONTAS INDIVIDUAIS: BANCO DA RAFAELA & BANCO DO AHMED -->
+    <section id="sec-individual" class="space-y-4">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+
+        <!-- BANCO DA RAFAELA -->
+        <div class="glass-card p-6 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between">
+              <div>
+                <span class="px-2.5 py-1 rounded-lg bg-[#F4F0FA] text-[#6E598C] text-[11px] font-semibold">Banco Individual</span>
+                <h2 class="text-lg font-bold text-[#1F2024] mt-1.5">💜 Rafaela</h2>
+              </div>
+              <button onclick="openIndividualModal('Rafaela')" class="px-3.5 py-2 rounded-xl bg-[#7A5FA0] text-white text-xs font-semibold hover:opacity-95 transition">
+                + Anotar conta
+              </button>
+            </div>
+
+            <div id="ind-rafa-balance" class="text-3xl font-bold tracking-tight text-[#1F2024] mt-3">R$ 0,00</div>
+            <div class="grid grid-cols-2 gap-3 mt-4">
+              <div class="bg-[#F4F5F8] rounded-2xl p-3">
+                <span class="text-[11px] text-[#6E6E77] font-medium">Entradas</span>
+                <div id="ind-rafa-income" class="text-base font-bold text-emerald-700 mt-0.5">R$ 0,00</div>
+              </div>
+              <div class="bg-[#F4F5F8] rounded-2xl p-3">
+                <span class="text-[11px] text-[#6E6E77] font-medium">Saídas</span>
+                <div id="ind-rafa-expense" class="text-base font-bold text-[#1F2024] mt-0.5">R$ 0,00</div>
+              </div>
+            </div>
+
+            <div class="mt-5 pt-4 border-t border-gray-100">
+              <h3 class="text-xs font-semibold uppercase tracking-wider text-[#7C7C85] mb-2">Contas Individuais a Vencer</h3>
+              <div id="ind-rafa-bills" class="divide-y divide-gray-100"></div>
+            </div>
+
+            <div class="mt-4 pt-4 border-t border-gray-100">
+              <h3 class="text-xs font-semibold uppercase tracking-wider text-[#7C7C85] mb-2">Últimos Lançamentos</h3>
+              <div id="ind-rafa-tx" class="divide-y divide-gray-100 max-h-52 overflow-y-auto"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- BANCO DO AHMED -->
+        <div class="glass-card p-6 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between">
+              <div>
+                <span class="px-2.5 py-1 rounded-lg bg-[#EEF2FA] text-[#3B5B9D] text-[11px] font-semibold">Banco Individual</span>
+                <h2 class="text-lg font-bold text-[#1F2024] mt-1.5">💙 Ahmed</h2>
+              </div>
+              <button onclick="openIndividualModal('Ahmed')" class="px-3.5 py-2 rounded-xl bg-[#3B5B9D] text-white text-xs font-semibold hover:opacity-95 transition">
+                + Anotar conta
+              </button>
+            </div>
+
+            <div id="ind-ahmed-balance" class="text-3xl font-bold tracking-tight text-[#1F2024] mt-3">R$ 0,00</div>
+            <div class="grid grid-cols-2 gap-3 mt-4">
+              <div class="bg-[#F4F5F8] rounded-2xl p-3">
+                <span class="text-[11px] text-[#6E6E77] font-medium">Entradas</span>
+                <div id="ind-ahmed-income" class="text-base font-bold text-emerald-700 mt-0.5">R$ 0,00</div>
+              </div>
+              <div class="bg-[#F4F5F8] rounded-2xl p-3">
+                <span class="text-[11px] text-[#6E6E77] font-medium">Saídas</span>
+                <div id="ind-ahmed-expense" class="text-base font-bold text-[#1F2024] mt-0.5">R$ 0,00</div>
+              </div>
+            </div>
+
+            <div class="mt-5 pt-4 border-t border-gray-100">
+              <h3 class="text-xs font-semibold uppercase tracking-wider text-[#7C7C85] mb-2">Contas Individuais a Vencer</h3>
+              <div id="ind-ahmed-bills" class="divide-y divide-gray-100"></div>
+            </div>
+
+            <div class="mt-4 pt-4 border-t border-gray-100">
+              <h3 class="text-xs font-semibold uppercase tracking-wider text-[#7C7C85] mb-2">Últimos Lançamentos</h3>
+              <div id="ind-ahmed-tx" class="divide-y divide-gray-100 max-h-52 overflow-y-auto"></div>
+            </div>
           </div>
         </div>
 
@@ -288,6 +412,77 @@ export function renderPwaDashboardHtml(): string {
 
   </main>
 
+  <!-- Modal Anotar Conta Individual (Rafaela ou Ahmed) -->
+  <div id="ind-modal" class="fixed inset-0 z-50 hidden bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 id="ind-modal-title" class="text-base font-bold text-[#1F2024]">Anotar Conta Individual</h3>
+          <p class="text-xs text-[#6E6E77]">Salvo direto no banco individual no Cloudflare D1</p>
+        </div>
+        <button onclick="closeIndividualModal()" class="text-gray-400 hover:text-gray-600 text-lg font-bold">✕</button>
+      </div>
+
+      <input type="hidden" id="ind-owner" value="Rafaela" />
+
+      <div class="space-y-3">
+        <div>
+          <label class="text-xs font-semibold text-[#55565E]">Tipo</label>
+          <select id="ind-kind" class="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm">
+            <option value="expense">💸 Gasto individual (já pago)</option>
+            <option value="bill">📅 Conta a vencer (fatura / boleto)</option>
+            <option value="income">💰 Entrada / Receita</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="text-xs font-semibold text-[#55565E]">Descrição</label>
+          <input id="ind-desc" type="text" placeholder="Ex: Academia, Fatura Nubank, Salário..." class="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="text-xs font-semibold text-[#55565E]">Valor (R$)</label>
+            <input id="ind-amount" type="number" step="0.01" placeholder="150.00" class="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm" />
+          </div>
+          <div>
+            <label class="text-xs font-semibold text-[#55565E]">Data / Vencimento</label>
+            <input id="ind-date" type="date" class="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="text-xs font-semibold text-[#55565E]">Categoria</label>
+            <select id="ind-cat" class="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm">
+              <option>Outros</option>
+              <option>Alimentação</option>
+              <option>Casa</option>
+              <option>Transporte</option>
+              <option>Saúde</option>
+              <option>Lazer</option>
+              <option>Assinaturas</option>
+              <option>Salário</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-xs font-semibold text-[#55565E]">Forma</label>
+            <select id="ind-pay" class="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm">
+              <option>Pix</option>
+              <option>Débito</option>
+              <option>Cartão de Crédito</option>
+              <option>Boleto</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <button onclick="saveIndividualEntry()" id="ind-save-btn" class="w-full py-3 rounded-2xl bg-[#7A5FA0] text-white text-sm font-semibold hover:opacity-95 transition">
+        Salvar no Banco Individual
+      </button>
+    </div>
+  </div>
+
   <!-- Modal Simulador de WhatsApp para Testar a Equipe de IA -->
   <div id="sim-modal" class="fixed inset-0 z-50 hidden bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4">
@@ -357,6 +552,45 @@ export function renderPwaDashboardHtml(): string {
             '<div class="text-sm font-bold ' + (tx.type === 'income' ? 'text-emerald-600' : 'text-[#1F2024]') + '">' +
             (tx.type === 'income' ? '+ ' : '') + 'R$ ' + brl(tx.amount) + '</div></div>'
         )).join('');
+
+      // Contas Individuais (Banco da Rafaela e Banco do Ahmed)
+      function renderIndividualBank(prefix, ledger) {
+        if (!ledger) return;
+        document.getElementById('ind-' + prefix + '-balance').textContent = 'R$ ' + brl(ledger.balance);
+        document.getElementById('ind-' + prefix + '-income').textContent = 'R$ ' + brl(ledger.totalIncome);
+        document.getElementById('ind-' + prefix + '-expense').textContent = 'R$ ' + brl(ledger.totalExpense);
+
+        const bBox = document.getElementById('ind-' + prefix + '-bills');
+        bBox.innerHTML = !ledger.bills || ledger.bills.length === 0
+          ? '<p class="text-xs text-gray-400 py-2">Nenhuma conta individual a vencer.</p>'
+          : ledger.bills.map(b => (
+            '<div class="py-2.5 flex items-center justify-between gap-2">' +
+              '<div><div class="text-sm font-semibold text-[#1F2024]">' + b.title + '</div>' +
+              '<div class="text-xs text-[#7C7C85]">Vence ' + b.dueDate.split('-').reverse().join('/') + '</div></div>' +
+              '<div class="flex items-center gap-2">' +
+                '<span class="text-sm font-bold text-[#1F2024]">R$ ' + brl(b.amount) + '</span>' +
+                (b.status === 'paid'
+                  ? '<span class="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 text-[11px] font-semibold">Pago ✓</span>'
+                  : '<button onclick="payIndividualBill(' + b.id + ')" class="px-2.5 py-1 rounded-lg bg-[#F4F0FA] text-[#6E598C] text-[11px] font-semibold hover:bg-[#E7DDF7]">Pagar</button>') +
+              '</div></div>'
+          )).join('');
+
+        const tBox = document.getElementById('ind-' + prefix + '-tx');
+        tBox.innerHTML = !ledger.transactions || ledger.transactions.length === 0
+          ? '<p class="text-xs text-gray-400 py-2">Nenhum lançamento individual ainda.</p>'
+          : ledger.transactions.map(tx => (
+            '<div class="py-2.5 flex items-center justify-between">' +
+              '<div><div class="text-sm font-semibold text-[#1F2024]">' + tx.description + '</div>' +
+              '<div class="text-xs text-[#7C7C85]">' + tx.category + ' · ' + tx.paymentMethod + ' · ' + tx.occurredAt + '</div></div>' +
+              '<div class="text-sm font-bold ' + (tx.type === 'income' ? 'text-emerald-600' : 'text-[#1F2024]') + '">' +
+              (tx.type === 'income' ? '+ ' : '') + 'R$ ' + brl(tx.amount) + '</div></div>'
+          )).join('');
+      }
+
+      if (data.individual) {
+        renderIndividualBank('rafa', data.individual.rafaela);
+        renderIndividualBank('ahmed', data.individual.ahmed);
+      }
 
       // Contas a Vencer (Martin)
       const billsBox = document.getElementById('fin-bills-list');
@@ -440,11 +674,11 @@ export function renderPwaDashboardHtml(): string {
     }
 
     function switchTab(tab) {
-      ['martin', 'reminders', 'sofi', 'luna', 'rita'].forEach(id => {
+      ['martin', 'individual', 'reminders', 'sofi', 'luna', 'rita'].forEach(id => {
         const el = document.getElementById('sec-' + id);
         if (el) el.style.display = (tab === 'all' || tab === id) ? '' : 'none';
       });
-      ['all', 'martin', 'sofi', 'reminders', 'luna', 'rita'].forEach(id => {
+      ['all', 'martin', 'individual', 'sofi', 'reminders', 'luna', 'rita'].forEach(id => {
         const btn = document.getElementById('tab-' + id);
         if (!btn) return;
         if (id === tab) {
@@ -453,6 +687,53 @@ export function renderPwaDashboardHtml(): string {
           btn.className = 'tab-btn px-4 py-2.5 rounded-2xl text-xs font-semibold bg-white text-[#55565E] whitespace-nowrap';
         }
       });
+    }
+
+    function openIndividualModal(owner) {
+      document.getElementById('ind-owner').value = owner;
+      document.getElementById('ind-modal-title').textContent = 'Anotar no Banco de ' + owner;
+      document.getElementById('ind-date').value = new Date().toISOString().slice(0, 10);
+      document.getElementById('ind-desc').value = '';
+      document.getElementById('ind-amount').value = '';
+      document.getElementById('ind-modal').classList.remove('hidden');
+    }
+
+    function closeIndividualModal() {
+      document.getElementById('ind-modal').classList.add('hidden');
+    }
+
+    async function saveIndividualEntry() {
+      const owner = document.getElementById('ind-owner').value;
+      const kind = document.getElementById('ind-kind').value;
+      const description = document.getElementById('ind-desc').value.trim();
+      const amount = parseFloat(document.getElementById('ind-amount').value);
+      const date = document.getElementById('ind-date').value;
+      const category = document.getElementById('ind-cat').value;
+      const paymentMethod = document.getElementById('ind-pay').value;
+      if (!description || isNaN(amount) || amount <= 0) {
+        alert('Preencha a descrição e um valor válido.');
+        return;
+      }
+      const btn = document.getElementById('ind-save-btn');
+      btn.disabled = true;
+      btn.textContent = 'Salvando...';
+      try {
+        await fetch('/api/individual/entry', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ owner, kind, description, amount, date, category, paymentMethod })
+        });
+        closeIndividualModal();
+        await loadDashboard();
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Salvar no Banco Individual';
+      }
+    }
+
+    async function payIndividualBill(id) {
+      await fetch('/api/individual/bills/' + id + '/pay', { method: 'POST' });
+      await loadDashboard();
     }
 
     function openSimulatorModal() {
