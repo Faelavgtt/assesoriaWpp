@@ -603,7 +603,11 @@ export function renderPwaDashboardHtml(): string {
     }
 
     async function loadDashboard() {
-      const res = await fetch('/api/dashboard');
+      const res = await fetch('/api/dashboard', { credentials: 'same-origin' });
+      if (res.status === 401) {
+        window.location.href = '/app/login';
+        return;
+      }
       const data = await res.json();
       LAST_DATA = data;
 
@@ -634,7 +638,7 @@ export function renderPwaDashboardHtml(): string {
             '<div class="flex items-center gap-1.5">' +
               '<span class="text-sm font-bold ' + (tx.type === 'income' ? 'text-emerald-600' : 'text-[#1F2024]') + '">' + (tx.type === 'income' ? '+ ' : '') + 'R$ ' + brl(tx.amount) + '</span>' +
               '<button onclick="openEditTx(' + tx.id + ')" title="Editar" class="px-2 py-1 rounded-lg bg-gray-100 text-gray-600 text-[11px] hover:bg-gray-200">✏️</button>' +
-              '<button onclick="deleteItem(\'transactions\',' + tx.id + ')" title="Excluir" class="px-2 py-1 rounded-lg bg-red-50 text-red-500 text-[11px] font-semibold hover:bg-red-100">✕</button>' +
+              '<button onclick="deleteTx(' + tx.id + ')" title="Excluir" class="px-2 py-1 rounded-lg bg-red-50 text-red-500 text-[11px] font-semibold hover:bg-red-100">✕</button>' +
             '</div></div>'
         )).join('');
 
@@ -672,7 +676,7 @@ export function renderPwaDashboardHtml(): string {
               '<div class="flex items-center gap-1.5">' +
                 '<span class="text-sm font-bold ' + (tx.type === 'income' ? 'text-emerald-600' : 'text-[#1F2024]') + '">' + (tx.type === 'income' ? '+ ' : '') + 'R$ ' + brl(tx.amount) + '</span>' +
                 '<button onclick="openEditTx(' + tx.id + ')" title="Editar" class="px-2 py-1 rounded-lg bg-gray-100 text-gray-600 text-[11px]">✏️</button>' +
-                '<button onclick="deleteItem(\'transactions\',' + tx.id + ')" title="Excluir" class="px-2 py-1 rounded-lg bg-red-50 text-red-500 text-[11px] font-semibold">✕</button>' +
+                '<button onclick="deleteTx(' + tx.id + ')" title="Excluir" class="px-2 py-1 rounded-lg bg-red-50 text-red-500 text-[11px] font-semibold">✕</button>' +
               '</div></div>'
           )).join('');
       }
@@ -715,7 +719,7 @@ export function renderPwaDashboardHtml(): string {
               '<div class="text-xs text-[#7C7C85] mt-0.5">' + dt + ' · ' + (recMap[r.recurrence] || 'Único') + '</div></div>' +
               '<div class="flex items-center gap-1.5">' + badge +
                 '<button onclick="openEditReminder(' + r.id + ')" title="Editar" class="px-2 py-1 rounded-lg bg-gray-100 text-gray-600 text-[11px]">✏️</button>' +
-                '<button onclick="deleteItem(\'reminders\',' + r.id + ')" title="Excluir" class="px-2 py-1 rounded-lg bg-red-50 text-red-500 text-[11px] font-semibold">✕</button>' +
+                '<button onclick="deleteRem(' + r.id + ')" title="Excluir" class="px-2 py-1 rounded-lg bg-red-50 text-red-500 text-[11px] font-semibold">✕</button>' +
               '</div></div>';
           }).join('');
 
@@ -729,7 +733,7 @@ export function renderPwaDashboardHtml(): string {
             '<div class="text-xs text-[#7C7C85]">' + (ev.location || 'Calendário iOS') + '</div></div>' +
             '<div class="flex items-center gap-1.5">' +
               '<span class="px-2.5 py-1 rounded-lg bg-[#F4F0FA] text-[#6E598C] text-xs font-semibold">' + ev.startAt.slice(0, 16).replace('T', ' ') + '</span>' +
-              '<button onclick="deleteItem(\'events\',' + ev.id + ')" title="Excluir" class="px-2 py-1 rounded-lg bg-red-50 text-red-500 text-[11px] font-semibold">✕</button>' +
+              '<button onclick="deleteEv(' + ev.id + ')" title="Excluir" class="px-2 py-1 rounded-lg bg-red-50 text-red-500 text-[11px] font-semibold">✕</button>' +
             '</div></div>'
         )).join('');
 
@@ -753,7 +757,7 @@ export function renderPwaDashboardHtml(): string {
             '</div>' +
             '<div class="flex items-center gap-1.5">' +
               '<span class="text-xs text-[#6E6E77]">' + t.project + '</span>' +
-              '<button onclick="deleteItem(\'tasks\',' + t.id + ')" class="px-2 py-0.5 rounded-lg bg-red-50 text-red-500 text-[11px] font-semibold">✕</button>' +
+              '<button onclick="deleteTask(' + t.id + ')" class="px-2 py-0.5 rounded-lg bg-red-50 text-red-500 text-[11px] font-semibold">✕</button>' +
             '</div></div>'
         )).join('');
 
@@ -853,6 +857,11 @@ export function renderPwaDashboardHtml(): string {
       await fetch('/api/' + resource + '/' + id, { method: 'DELETE' });
       await loadDashboard();
     }
+
+    function deleteTx(id) { return deleteItem('transactions', id); }
+    function deleteRem(id) { return deleteItem('reminders', id); }
+    function deleteEv(id) { return deleteItem('events', id); }
+    function deleteTask(id) { return deleteItem('tasks', id); }
 
     async function toggleTask(id) {
       await fetch('/api/tasks/' + id + '/toggle', { method: 'POST' });

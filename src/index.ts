@@ -138,7 +138,13 @@ app.get('/app/logout', () => {
 app.get('/app', async (c) => {
   const ok = await isDashboardAuthenticated(c.env, c.req.header('cookie'));
   if (!ok) return c.redirect('/app/login');
-  return c.html(renderPwaDashboardHtml());
+  return new Response(renderPwaDashboardHtml(), {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store, no-cache, must-revalidate',
+    },
+  });
 });
 
 app.get('/privacy', (c) => {
