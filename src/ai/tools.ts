@@ -91,18 +91,23 @@ export const ASSISTANT_TOOLS = [
     type: 'function' as const,
     name: 'martin_get_financial_summary',
     description:
-      '[MARTIN - Financeiro] Calcula o resumo financeiro do mês (entradas, saídas, saldo, limites de orçamento e gastos por categoria) e gera o Card Visual com gráfico Donut.',
+      '[MARTIN - Financeiro] Calcula o resumo financeiro do mês (entradas, saídas, saldo, contas a vencer, limites e gastos por categoria) e gera o Card Visual com gráfico Donut. Pode filtrar por conta individual da Rafaela, do Ahmed, do Casal ou tudo consolidado.',
     parameters: {
       type: 'object',
       properties: {
         yearMonth: {
           type: 'string',
-          description: 'Mês e ano no formato YYYY-MM (ex: 2026-11)',
+          description: 'Mês e ano no formato YYYY-MM (ex: 2026-12)',
         },
         scope: {
           type: 'string',
           enum: ['all', 'personal', 'couple'],
-          description: 'Escopo da análise',
+          description: '"personal" para conta individual de uma pessoa (passe ownerName), "couple" para conta do casal, "all" para consolidado geral.',
+        },
+        ownerName: {
+          type: 'string',
+          enum: ['Rafaela', 'Ahmed'],
+          description: 'Obrigatório quando scope="personal" e o usuário pedir o banco da Rafaela ou do Ahmed.',
         },
       },
       required: ['yearMonth'],
@@ -617,7 +622,8 @@ export async function executeToolCall(
     case 'martin_get_financial_summary': {
       ctx.onAdvisorActive('Martin');
       const yearMonth = String(args.yearMonth || nowIso.slice(0, 7));
-      const scope = String(args.scope || 'all');
+      const scope = String(args.scope || (args.ownerName ? 'personal' : 'all'));
+      const targetUser = await resolveOwnerUser(db, user, args.ownerName);
 
       const allTx = await db
         .select()
@@ -630,9 +636,21 @@ export async function executeToolCall(
         );
 
       const filteredTx = allTx.filter((tx) => {
-        if (scope === 'personal') return tx.scope === 'personal' && tx.userId === user.id;
+        if (scope === 'personal') return tx.scope === 'personal' && tx.userId === targetUser.id;
         if (scope === 'couple') return tx.scope === 'couple';
         return true; // 'all' inclui Rafaela + Ahmed + Casal
+      });
+
+      const allPendingBills = await db
+        .select()
+        .from(bills)
+        .where(eq(bills.status, 'pending'))
+        .orderBy(asc(bills.dueDate));
+
+      const filteredBills = allPendingBills.filter((b) => {
+        if (scope === 'personal') return b.scope === 'personal' && b.userId === targetUser.id;
+        if (scope === 'couple') return b.scope === 'couple';
+        return true;
       });
 
       let totalIncome = 0;
@@ -674,11 +692,13 @@ export async function executeToolCall(
       return {
         status: 'success',
         advisor: 'Martin',
+        accountOwner: scope === 'personal' ? targetUser.name : scope === 'couple' ? 'Casal' : 'Consolidado (Rafaela + Ahmed + Casal)',
         yearMonth,
         totalIncome,
         totalExpense,
         balance: totalIncome - totalExpense,
         byCategory,
+        pendingBills: filteredBills,
         budgetAlerts: alerts,
       };
     }
