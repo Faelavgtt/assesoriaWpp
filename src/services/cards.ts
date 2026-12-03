@@ -57,6 +57,15 @@ async function getPlusJakartaFonts() {
   }
 }
 
+function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function formatBRL(value: number): string {
   return value.toLocaleString('pt-BR', {
     minimumFractionDigits: 2,
@@ -183,10 +192,10 @@ const CALENDAR_ICON_URI = svgToDataUri(`
 function buildReceiptHtml(data: Record<string, unknown>): string {
   const isIncome = data.type === 'income';
   const amount = Number(data.amount || 0);
-  const description = String(data.description || 'Mercado');
-  const category = String(data.category || 'Alimentação');
-  const paymentMethod = String(data.paymentMethod || 'Débito');
-  const friendlyDate = formatFriendlyDate(String(data.occurredAt || ''));
+  const description = escapeHtml(data.description || 'Mercado');
+  const category = escapeHtml(data.category || 'Alimentação');
+  const paymentMethod = escapeHtml(data.paymentMethod || 'Débito');
+  const friendlyDate = escapeHtml(formatFriendlyDate(String(data.occurredAt || '')));
   const headerTitle = isIncome ? 'Entrada registrada' : 'Gasto registrado';
 
   return `
@@ -293,7 +302,7 @@ function buildMonthlySummaryHtml(data: Record<string, unknown>): string {
               <span style="font-size: 21px; font-weight: 600; color: #1F2024;">${
                 latestTransaction.type === 'income' ? 'Nova entrada registrada' : 'Novo gasto registrado'
               }</span>
-              <span style="font-size: 18px; font-weight: 400; color: #7C7C85; margin-top: 3px;">${latestTransaction.description} · ${latestTransaction.category}</span>
+              <span style="font-size: 18px; font-weight: 400; color: #7C7C85; margin-top: 3px;">${escapeHtml(latestTransaction.description)} · ${escapeHtml(latestTransaction.category)}</span>
             </div>
           </div>
           <span style="font-size: 25px; font-weight: 700; color: #1F2024;">R$ ${formatBRL(latestTransaction.amount)}</span>
@@ -380,11 +389,11 @@ function buildAgendaCardHtml(data: Record<string, unknown>): string {
     location?: string;
     scope?: string;
   };
-  const title = String(newEvent.title || 'Consulta Dentista');
+  const title = escapeHtml(newEvent.title || 'Consulta Dentista');
   const startAt = String(newEvent.startAt || new Date().toISOString());
-  const timeStr = startAt.includes('T') ? startAt.slice(11, 16) : '15:00';
-  const dateStr = formatFriendlyDate(startAt.slice(0, 10));
-  const location = String(newEvent.location || 'Calendário iOS');
+  const timeStr = escapeHtml(startAt.includes('T') ? startAt.slice(11, 16) : '15:00');
+  const dateStr = escapeHtml(formatFriendlyDate(startAt.slice(0, 10)));
+  const location = escapeHtml(newEvent.location || 'Calendário iOS');
   const scopeLabel = newEvent.scope === 'couple' ? 'Casal (Ambos iPhones)' : 'Individual';
   const autoReminder = Boolean(data.autoReminderCreated);
 
@@ -464,9 +473,9 @@ function buildTasksCardHtml(data: Record<string, unknown>): string {
               <div style="display: flex; flex-direction: row; justify-content: space-between; align-items: center; width: 540px; padding-top: 22px; padding-bottom: 22px; border-bottom: 1.5px solid #EFEFF4;">
                 <div style="display: flex; flex-direction: row; align-items: center;">
                   <div style="display: flex; width: 14px; height: 14px; border-radius: 7px; background-color: ${dotColor}; margin-right: 16px;"></div>
-                  <span style="font-size: 23px; font-weight: 600; color: #1F2024;">${t.title}</span>
+                  <span style="font-size: 23px; font-weight: 600; color: #1F2024;">${escapeHtml(t.title)}</span>
                 </div>
-                <span style="font-size: 20px; font-weight: 500; color: #6E6E77;">${t.project}</span>
+                <span style="font-size: 20px; font-weight: 500; color: #6E6E77;">${escapeHtml(t.project)}</span>
               </div>
             `;
           })
@@ -518,10 +527,10 @@ function buildInvoiceCardHtml(data: Record<string, unknown>): string {
 
   const amount = Number(inv.amount || 0);
   const taxAmount = Number(inv.taxAmount || 0);
-  const invoiceNumber = String(inv.invoiceNumber || 'NFSE-2026-0001');
-  const clientName = String(inv.clientName || 'Cliente');
-  const serviceDescription = String(inv.serviceDescription || 'Serviços prestados');
-  const issuedAt = formatFriendlyDate(String(inv.issuedAt || ''));
+  const invoiceNumber = escapeHtml(inv.invoiceNumber || 'NFSE-2026-0001');
+  const clientName = escapeHtml(inv.clientName || 'Cliente');
+  const serviceDescription = escapeHtml(inv.serviceDescription || 'Serviços prestados');
+  const issuedAt = escapeHtml(formatFriendlyDate(String(inv.issuedAt || '')));
 
   return `
     <div style="display: flex; flex-direction: column; width: 720px; height: 860px; background-color: #F4F5F8; padding: 36px; font-family: 'Plus Jakarta Sans', sans-serif; color: #1F2024;">

@@ -552,22 +552,27 @@ app.post('/dev/chat', async (c) => {
 
     const result = await processAssistantTurn(c.env, user, body.text, mediaToProcess);
 
-    // Se solicitado pela Bridge QR Code, já renderiza os Cards Visuais em PNG Base64 e anexa os arquivos do R2
+    // Se solicitado pela Bridge QR Code, renderiza os Cards Visuais com try/catch isolado
+    // (assim uma falha no PNG NUNCA impede a mensagem de confirmação de chegar no WhatsApp!)
     const renderedCardsBase64: Array<{ type: string; advisor: string; pngBase64: string }> = [];
     if (body.includeCardPngBase64 && result.visualCards.length > 0) {
       for (const card of result.visualCards) {
-        const imgRes = await renderVisualCardResponse(card);
-        const buf = await imgRes.arrayBuffer();
-        let binary = '';
-        const bytes = new Uint8Array(buf);
-        for (let i = 0; i < bytes.byteLength; i++) {
-          binary += String.fromCharCode(bytes[i]);
+        try {
+          const imgRes = await renderVisualCardResponse(card);
+          const buf = await imgRes.arrayBuffer();
+          let binary = '';
+          const bytes = new Uint8Array(buf);
+          for (let i = 0; i < bytes.byteLength; i++) {
+            binary += String.fromCharCode(bytes[i]);
+          }
+          renderedCardsBase64.push({
+            type: card.type,
+            advisor: card.advisor,
+            pngBase64: btoa(binary),
+          });
+        } catch (cardErr) {
+          console.error(`Erro ao renderizar card ${card.type} (texto será enviado normalmente):`, cardErr);
         }
-        renderedCardsBase64.push({
-          type: card.type,
-          advisor: card.advisor,
-          pngBase64: btoa(binary),
-        });
       }
     }
 

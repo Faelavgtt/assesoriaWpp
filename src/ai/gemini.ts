@@ -229,6 +229,7 @@ Registrei R$ 84,90 em Alimentação na sua conta.
   const capturedCards: VisualCardPayload[] = [];
   const activeAdvisorsSet = new Set<AdvisorName>();
   const documentsToSend: DocumentAttachment[] = [];
+  const executedSummaries: string[] = [];
 
   // Primeira chamada SEM previous_interaction_id (nunca falha por expiração de 24h!)
   let { response, usedModel } = await callGeminiInteractionsApi(
@@ -276,6 +277,36 @@ Registrei R$ 84,90 em Alimentação na sua conta.
         (call.arguments || {}) as Record<string, unknown>
       );
 
+      // Guarda um resumo garantido de cada ação executada caso a 2ª chamada do Gemini falhe
+      const r = result as any;
+      if (r.message) {
+        executedSummaries.push(`• ${r.message}`);
+      } else if (call.name === 'martin_record_transaction' && r.transaction) {
+        executedSummaries.push(
+          `• Registrei R$ ${Number(r.transaction.amount).toFixed(2)} (${r.transaction.description} · ${r.transaction.category}).`
+        );
+      } else if (call.name === 'martin_manage_bills' && r.bill) {
+        executedSummaries.push(
+          `• Conta "${r.bill.title}" de R$ ${Number(r.bill.amount).toFixed(2)} cadastrada para ${r.bill.dueDate}.`
+        );
+      } else if (call.name === 'sofi_schedule_event' && r.event) {
+        executedSummaries.push(
+          `• Compromisso "${r.event.title}" agendado para ${r.event.startAt}.`
+        );
+      } else if (call.name === 'sofi_create_reminder' && r.reminder) {
+        executedSummaries.push(
+          `• Lembrete "${r.reminder.text}" programado para ${r.reminder.remindAt}.`
+        );
+      } else if (call.name === 'luna_manage_tasks') {
+        executedSummaries.push(`• Tarefas atualizadas com sucesso.`);
+      } else if (call.name === 'luna_manage_shared_list') {
+        executedSummaries.push(`• Lista "${r.listName || 'Compras'}" atualizada.`);
+      } else if (call.name === 'rita_issue_invoice' && r.invoice) {
+        executedSummaries.push(
+          `• NFS-e ${r.invoice.invoiceNumber} emitida para ${r.invoice.clientName} (R$ ${Number(r.invoice.amount).toFixed(2)}).`
+        );
+      }
+
       toolResults.push({
         type: 'function_result',
         name: call.name,
@@ -284,18 +315,26 @@ Registrei R$ 84,90 em Alimentação na sua conta.
       });
     }
 
-    const nextTurn = await callGeminiInteractionsApi(
-      env.GEMINI_API_KEY,
-      usedModel,
-      {
-        system_instruction: systemInstruction,
-        previous_interaction_id: response.id,
-        tools: ASSISTANT_TOOLS,
-        input: toolResults,
-      }
-    );
-    response = nextTurn.response;
-    usedModel = nextTurn.usedModel;
+    // Se a 2ª chamada do Gemini oscilar depois das ferramentas já terem salvo no banco,
+    // NÃO falha nem fica mudo: sai do loop e devolve o resumo garantido!
+    try {
+      const nextTurn = await callGeminiInteractionsApi(
+        env.GEMINI_API_KEY,
+        usedModel,
+        {
+          system_instruction: systemInstruction,
+          previous_interaction_id: response.id,
+          tools: ASSISTANT_TOOLS,
+          input: toolResults,
+        }
+      );
+      response = nextTurn.response;
+      usedModel = nextTurn.usedModel;
+    } catch (nextErr) {
+      console.warn('2ª chamada do Gemini falhou após executar ferramentas; usando confirmação garantida:', nextErr);
+      response = { output_text: null, steps: [] };
+      break;
+    }
   }
 
   const activeAdvisors = Array.from(activeAdvisorsSet);
@@ -303,9 +342,13 @@ Registrei R$ 84,90 em Alimentação na sua conta.
     activeAdvisors.push('Theo');
   }
 
+  const fallbackConfirmation =
+    executedSummaries.length > 0
+      ? `*${activeAdvisors[0]}*\nFeito! ✅\n${executedSummaries.join('\n')}`
+      : `*${activeAdvisors[0]}*\nProntinho! Tudo atualizado por aqui no seu painel e no app.`;
+
   const replyText =
-    response.output_text ||
-    `*${activeAdvisors[0]}*\nProntinho! Tudo atualizado por aqui no seu painel e no app.`;
+    (response.output_text && response.output_text.trim()) || fallbackConfirmation;
 
   // Salva o turno no histórico compartilhado do grupo no D1
   try {
