@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { drizzle } from 'drizzle-orm/d1';
 import { eq } from 'drizzle-orm';
-import { users, transactions, bills } from './db/schema';
+import { users, transactions, bills, reminders, events, tasks, invoices } from './db/schema';
 import { processAssistantTurn, type IncomingMedia } from './ai/gemini';
 import { renderVisualCardResponse } from './services/cards';
 import { getDashboardData, renderPwaDashboardHtml } from './services/dashboard';
@@ -197,6 +197,172 @@ app.delete('/api/individual/bills/:id', async (c) => {
   if (!id) return c.json({ ok: false }, 400);
   const db = drizzle(c.env.DB);
   await db.delete(bills).where(eq(bills.id, id));
+  return c.json({ ok: true });
+});
+
+/**
+ * Endpoints manuais completos do Painel (/app) para editar, mover de dono e excluir qualquer item
+ */
+async function resolveOwnerIdByName(
+  env: Env,
+  owner?: string
+): Promise<{ userId: number; scope: 'personal' | 'couple' }> {
+  const db = drizzle(env.DB);
+  const allUsers = await db.select().from(users);
+  if (!owner || owner === 'Casal') {
+    const first = allUsers[0] || (await getOrCreateUser(env.DB, '556791939487', 'Rafaela', env.DEFAULT_TIMEZONE));
+    return { userId: first.id, scope: 'couple' };
+  }
+  const found = allUsers.find((u) => u.name.toLowerCase().includes(owner.toLowerCase()));
+  if (found) return { userId: found.id, scope: 'personal' };
+  const phone = owner.toLowerCase().includes('rafa') ? '556791939487' : '554598238892';
+  const created = await getOrCreateUser(env.DB, phone, owner, env.DEFAULT_TIMEZONE);
+  return { userId: created.id, scope: 'personal' };
+}
+
+app.put('/api/transactions/:id', async (c) => {
+  const id = Number(c.req.param('id'));
+  const body = (await c.req.json()) as any;
+  const db = drizzle(c.env.DB);
+  const updates: Record<string, unknown> = {};
+  if (body.description !== undefined) updates.description = String(body.description);
+  if (body.amount !== undefined) updates.amount = Number(body.amount);
+  if (body.category !== undefined) updates.category = String(body.category);
+  if (body.paymentMethod !== undefined) updates.paymentMethod = String(body.paymentMethod);
+  if (body.occurredAt !== undefined) updates.occurredAt = String(body.occurredAt);
+  if (body.type !== undefined) updates.type = String(body.type);
+  if (body.owner !== undefined) {
+    const resolved = await resolveOwnerIdByName(c.env, body.owner);
+    updates.userId = resolved.userId;
+    updates.scope = resolved.scope;
+  }
+  await db.update(transactions).set(updates).where(eq(transactions.id, id));
+  return c.json({ ok: true });
+});
+
+app.delete('/api/transactions/:id', async (c) => {
+  const id = Number(c.req.param('id'));
+  const db = drizzle(c.env.DB);
+  await db.delete(transactions).where(eq(transactions.id, id));
+  return c.json({ ok: true });
+});
+
+app.put('/api/bills/:id', async (c) => {
+  const id = Number(c.req.param('id'));
+  const body = (await c.req.json()) as any;
+  const db = drizzle(c.env.DB);
+  const updates: Record<string, unknown> = {};
+  if (body.title !== undefined) updates.title = String(body.title);
+  if (body.amount !== undefined) updates.amount = Number(body.amount);
+  if (body.dueDate !== undefined) updates.dueDate = String(body.dueDate);
+  if (body.category !== undefined) updates.category = String(body.category);
+  if (body.status !== undefined) updates.status = String(body.status);
+  if (body.owner !== undefined) {
+    const resolved = await resolveOwnerIdByName(c.env, body.owner);
+    updates.userId = resolved.userId;
+    updates.scope = resolved.scope;
+  }
+  await db.update(bills).set(updates).where(eq(bills.id, id));
+  return c.json({ ok: true });
+});
+
+app.post('/api/reminders', async (c) => {
+  const body = (await c.req.json()) as any;
+  const db = drizzle(c.env.DB);
+  const resolved = await resolveOwnerIdByName(c.env, body.owner || 'Rafaela');
+  await db.insert(reminders).values({
+    userId: resolved.userId,
+    targetScope: body.owner === 'Casal' ? 'couple' : 'self',
+    text: String(body.text || 'Lembrete'),
+    remindAt: String(body.remindAt),
+    recurrence: String(body.recurrence || 'none'),
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+  });
+  return c.json({ ok: true });
+});
+
+app.put('/api/reminders/:id', async (c) => {
+  const id = Number(c.req.param('id'));
+  const body = (await c.req.json()) as any;
+  const db = drizzle(c.env.DB);
+  const updates: Record<string, unknown> = {};
+  if (body.text !== undefined) updates.text = String(body.text);
+  if (body.remindAt !== undefined) updates.remindAt = String(body.remindAt);
+  if (body.recurrence !== undefined) updates.recurrence = String(body.recurrence);
+  if (body.status !== undefined) updates.status = String(body.status);
+  await db.update(reminders).set(updates).where(eq(reminders.id, id));
+  return c.json({ ok: true });
+});
+
+app.delete('/api/reminders/:id', async (c) => {
+  const id = Number(c.req.param('id'));
+  const db = drizzle(c.env.DB);
+  await db.delete(reminders).where(eq(reminders.id, id));
+  return c.json({ ok: true });
+});
+
+app.post('/api/events', async (c) => {
+  const body = (await c.req.json()) as any;
+  const db = drizzle(c.env.DB);
+  const resolved = await resolveOwnerIdByName(c.env, body.owner || 'Casal');
+  await db.insert(events).values({
+    userId: resolved.userId,
+    scope: resolved.scope,
+    title: String(body.title || 'Compromisso'),
+    location: body.location ? String(body.location) : null,
+    startAt: String(body.startAt),
+    endAt: String(body.endAt || body.startAt),
+    createdAt: new Date().toISOString(),
+  });
+  return c.json({ ok: true });
+});
+
+app.delete('/api/events/:id', async (c) => {
+  const id = Number(c.req.param('id'));
+  const db = drizzle(c.env.DB);
+  await db.delete(events).where(eq(events.id, id));
+  return c.json({ ok: true });
+});
+
+app.post('/api/tasks', async (c) => {
+  const body = (await c.req.json()) as any;
+  const db = drizzle(c.env.DB);
+  const resolved = await resolveOwnerIdByName(c.env, body.owner || 'Casal');
+  await db.insert(tasks).values({
+    userId: resolved.userId,
+    scope: resolved.scope,
+    title: String(body.title || 'Tarefa'),
+    project: String(body.project || 'Rotina'),
+    priority: String(body.priority || 'normal'),
+    dueDate: body.dueDate || null,
+    done: false,
+    createdAt: new Date().toISOString(),
+  });
+  return c.json({ ok: true });
+});
+
+app.post('/api/tasks/:id/toggle', async (c) => {
+  const id = Number(c.req.param('id'));
+  const db = drizzle(c.env.DB);
+  const found = await db.select().from(tasks).where(eq(tasks.id, id));
+  if (found[0]) {
+    await db.update(tasks).set({ done: !found[0].done }).where(eq(tasks.id, id));
+  }
+  return c.json({ ok: true });
+});
+
+app.delete('/api/tasks/:id', async (c) => {
+  const id = Number(c.req.param('id'));
+  const db = drizzle(c.env.DB);
+  await db.delete(tasks).where(eq(tasks.id, id));
+  return c.json({ ok: true });
+});
+
+app.delete('/api/invoices/:id', async (c) => {
+  const id = Number(c.req.param('id'));
+  const db = drizzle(c.env.DB);
+  await db.delete(invoices).where(eq(invoices.id, id));
   return c.json({ ok: true });
 });
 

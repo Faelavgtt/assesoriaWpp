@@ -132,17 +132,21 @@ export const ASSISTANT_TOOLS = [
     type: 'function' as const,
     name: 'martin_manage_bills',
     description:
-      '[MARTIN - Financeiro] Cadastra (add), lista (list), marca como paga (pay) ou EXCLUI/REMOVE (delete) uma conta/fatura com vencimento (ex: Conta de Luz, Celular, Moto), podendo ser individual (Rafaela ou Ahmed) ou do casal.',
+      '[MARTIN - Financeiro] Cadastra (add), lista (list), marca como paga (pay), EDITA/MOVE de conta (update) ou EXCLUI/REMOVE (delete) uma conta/fatura com vencimento (ex: Conta de Luz, Celular, Moto), podendo ser individual (Rafaela ou Ahmed) ou do casal.',
     parameters: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
-          enum: ['add', 'list', 'pay', 'delete'],
+          enum: ['add', 'list', 'pay', 'update', 'delete'],
         },
         title: {
           type: 'string',
-          description: 'Nome da conta ou fatura (ex: Conta de Luz, Parcela Carro)',
+          description: 'Nome da conta ou fatura atual (ou nova, se action=add)',
+        },
+        newTitle: {
+          type: 'string',
+          description: 'Novo nome da conta (opcional, usado apenas quando action=update)',
         },
         amount: {
           type: 'number',
@@ -168,6 +172,27 @@ export const ASSISTANT_TOOLS = [
         },
       },
       required: ['action'],
+    },
+  },
+  {
+    type: 'function' as const,
+    name: 'martin_update_transaction',
+    description:
+      '[MARTIN - Financeiro] Edita ou corrige um gasto/entrada já registrado (valor, descrição, categoria, forma de pagamento ou transferir entre Rafaela, Ahmed e Casal).',
+    parameters: {
+      type: 'object',
+      properties: {
+        descriptionHint: {
+          type: 'string',
+          description: 'Descrição do gasto a encontrar (se omitido, edita o último gasto registrado)',
+        },
+        newDescription: { type: 'string' },
+        amount: { type: 'number' },
+        category: { type: 'string' },
+        paymentMethod: { type: 'string' },
+        scope: { type: 'string', enum: ['personal', 'couple'] },
+        ownerName: { type: 'string', enum: ['Rafaela', 'Ahmed'] },
+      },
     },
   },
   {
@@ -261,6 +286,32 @@ export const ASSISTANT_TOOLS = [
         },
       },
       required: ['text', 'remindAt', 'targetScope'],
+    },
+  },
+  {
+    type: 'function' as const,
+    name: 'sofi_manage_reminders',
+    description:
+      '[SOFI - Agenda] Lista (list) ou EXCLUI/CANCELA (delete) lembretes programados no WhatsApp.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['list', 'delete'] },
+        textHint: { type: 'string', description: 'Palavra-chave do lembrete a excluir (quando action=delete)' },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    type: 'function' as const,
+    name: 'sofi_delete_event',
+    description: '[SOFI - Agenda] Cancela/remove um compromisso da agenda iOS pelo título.',
+    parameters: {
+      type: 'object',
+      properties: {
+        titleHint: { type: 'string', description: 'Título ou palavra-chave do compromisso a remover' },
+      },
+      required: ['titleHint'],
     },
   },
 
@@ -692,6 +743,37 @@ export async function executeToolCall(
         };
       }
 
+      if (action === 'update' && args.title) {
+        const searchTitle = String(args.title).trim().toLowerCase();
+        const allBills = await db.select().from(bills);
+        const match = allBills.find((b) => b.title.toLowerCase().includes(searchTitle));
+        if (!match) {
+          return {
+            status: 'not_found',
+            advisor: 'Martin',
+            message: `Não encontrei a conta "${args.title}" para alterar.`,
+          };
+        }
+
+        const updates: Record<string, unknown> = {};
+        if (args.newTitle) updates.title = String(args.newTitle);
+        if (args.amount !== undefined) updates.amount = Number(args.amount);
+        if (args.dueDate) updates.dueDate = String(args.dueDate);
+        if (args.category) updates.category = String(args.category);
+        if (args.scope) updates.scope = String(args.scope);
+        if (args.ownerName) {
+          const targetUser = await resolveOwnerUser(db, user, args.ownerName);
+          updates.userId = targetUser.id;
+        }
+
+        await db.update(bills).set(updates).where(eq(bills.id, match.id));
+        return {
+          status: 'success',
+          advisor: 'Martin',
+          message: `Conta "${match.title}" atualizada com sucesso!`,
+        };
+      }
+
       if (action === 'delete' && args.title) {
         const searchTitle = String(args.title).trim().toLowerCase();
         const targetUser = args.ownerName
@@ -751,6 +833,41 @@ export async function executeToolCall(
         status: 'success',
         advisor: 'Martin',
         pendingBills,
+      };
+    }
+
+    case 'martin_update_transaction': {
+      ctx.onAdvisorActive('Martin');
+      const hint = args.descriptionHint ? String(args.descriptionHint).toLowerCase() : '';
+      const recent = await db.select().from(transactions).orderBy(desc(transactions.id));
+      const target = hint
+        ? recent.find((t) => `${t.description} ${t.category}`.toLowerCase().includes(hint))
+        : recent[0];
+
+      if (!target) {
+        return {
+          status: 'not_found',
+          advisor: 'Martin',
+          message: 'Não encontrei esse lançamento para editar.',
+        };
+      }
+
+      const updates: Record<string, unknown> = {};
+      if (args.newDescription) updates.description = String(args.newDescription);
+      if (args.amount !== undefined) updates.amount = Number(args.amount);
+      if (args.category) updates.category = String(args.category);
+      if (args.paymentMethod) updates.paymentMethod = String(args.paymentMethod);
+      if (args.scope) updates.scope = String(args.scope);
+      if (args.ownerName) {
+        const targetUser = await resolveOwnerUser(db, user, args.ownerName);
+        updates.userId = targetUser.id;
+      }
+
+      await db.update(transactions).set(updates).where(eq(transactions.id, target.id));
+      return {
+        status: 'success',
+        advisor: 'Martin',
+        message: `Lançamento "${target.description}" atualizado com sucesso!`,
       };
     }
 
@@ -922,6 +1039,57 @@ export async function executeToolCall(
         status: 'success',
         advisor: 'Sofi',
         reminder: inserted[0],
+      };
+    }
+
+    case 'sofi_manage_reminders': {
+      ctx.onAdvisorActive('Sofi');
+      const action = String(args.action || 'list');
+      if (action === 'delete' && args.textHint) {
+        const hint = String(args.textHint).toLowerCase();
+        const allRem = await db.select().from(reminders);
+        const matches = allRem.filter((r) => r.text.toLowerCase().includes(hint));
+        for (const m of matches) {
+          await db.delete(reminders).where(eq(reminders.id, m.id));
+        }
+        return {
+          status: matches.length > 0 ? 'success' : 'not_found',
+          advisor: 'Sofi',
+          message:
+            matches.length > 0
+              ? `Removi ${matches.length} lembrete(s) com "${args.textHint}".`
+              : `Não encontrei lembrete com "${args.textHint}".`,
+        };
+      }
+
+      const pendingRem = await db
+        .select()
+        .from(reminders)
+        .where(eq(reminders.status, 'pending'))
+        .orderBy(asc(reminders.remindAt));
+
+      return {
+        status: 'success',
+        advisor: 'Sofi',
+        reminders: pendingRem,
+      };
+    }
+
+    case 'sofi_delete_event': {
+      ctx.onAdvisorActive('Sofi');
+      const hint = String(args.titleHint || '').toLowerCase();
+      const allEv = await db.select().from(events);
+      const matches = allEv.filter((e) => e.title.toLowerCase().includes(hint));
+      for (const m of matches) {
+        await db.delete(events).where(eq(events.id, m.id));
+      }
+      return {
+        status: matches.length > 0 ? 'success' : 'not_found',
+        advisor: 'Sofi',
+        message:
+          matches.length > 0
+            ? `Removi ${matches.length} compromisso(s) "${args.titleHint}" da agenda.`
+            : `Não encontrei compromisso "${args.titleHint}" na agenda.`,
       };
     }
 

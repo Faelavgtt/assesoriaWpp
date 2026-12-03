@@ -351,7 +351,10 @@ export function renderPwaDashboardHtml(): string {
           <span class="px-2.5 py-1 rounded-lg bg-[#F4F0FA] text-[#6E598C] text-[11px] font-semibold">Sofi • Avisos Automáticos no WhatsApp</span>
           <h2 class="text-lg font-bold text-[#1F2024] mt-1.5">⏰ Lembretes Programados</h2>
         </div>
-        <span id="reminders-count" class="px-3 py-1 rounded-xl bg-[#F4F5F8] text-xs font-semibold text-[#55565E]">0 pendentes</span>
+        <div class="flex items-center gap-2">
+          <span id="reminders-count" class="px-3 py-1 rounded-xl bg-[#F4F5F8] text-xs font-semibold text-[#55565E]">0 pendentes</span>
+          <button onclick="openQuickAddModal('reminder')" class="px-3 py-1.5 rounded-xl bg-[#7A5FA0] text-white text-xs font-semibold">+ Lembrete</button>
+        </div>
       </div>
       <div id="sofi-reminders-list" class="divide-y divide-gray-100"></div>
       <div class="mt-4 pt-3 border-t border-gray-100">
@@ -369,7 +372,10 @@ export function renderPwaDashboardHtml(): string {
             <span class="px-2.5 py-1 rounded-lg bg-[#F4F0FA] text-[#6E598C] text-[11px] font-semibold">Sofi • Secretária Executiva</span>
             <h2 class="text-lg font-bold text-[#1F2024] mt-1.5">Agenda & Calendário iOS</h2>
           </div>
-          <a href="/cards/preview/agenda" target="_blank" class="text-xs font-semibold text-[#7A5FA0] hover:underline">Card PNG ↗</a>
+          <div class="flex items-center gap-2">
+            <button onclick="openQuickAddModal('event')" class="px-3 py-1.5 rounded-xl bg-[#7A5FA0] text-white text-xs font-semibold">+ Evento</button>
+            <a href="/cards/preview/agenda" target="_blank" class="text-xs font-semibold text-[#7A5FA0] hover:underline">Card ↗</a>
+          </div>
         </div>
         <div id="sofi-events-list" class="divide-y divide-gray-100"></div>
         <div id="sofi-ical-box" class="mt-5 p-3.5 rounded-2xl bg-[#F4F5F8] text-xs text-[#55565E]"></div>
@@ -382,7 +388,10 @@ export function renderPwaDashboardHtml(): string {
             <span class="px-2.5 py-1 rounded-lg bg-[#F4F0FA] text-[#6E598C] text-[11px] font-semibold">Luna • Organização & Arquivos</span>
             <h2 class="text-lg font-bold text-[#1F2024] mt-1.5">Tarefas & Drive Inteligente</h2>
           </div>
-          <a href="/cards/preview/tasks" target="_blank" class="text-xs font-semibold text-[#7A5FA0] hover:underline">Card PNG ↗</a>
+          <div class="flex items-center gap-2">
+            <button onclick="openQuickAddModal('task')" class="px-3 py-1.5 rounded-xl bg-[#7A5FA0] text-white text-xs font-semibold">+ Tarefa</button>
+            <a href="/cards/preview/tasks" target="_blank" class="text-xs font-semibold text-[#7A5FA0] hover:underline">Card ↗</a>
+          </div>
         </div>
 
         <div>
@@ -411,6 +420,62 @@ export function renderPwaDashboardHtml(): string {
     </section>
 
   </main>
+
+  <!-- Modal Universal de Edição Manual (Transações, Contas e Lembretes) -->
+  <div id="edit-modal" class="fixed inset-0 z-50 hidden bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 id="edit-modal-title" class="text-base font-bold text-[#1F2024]">Editar Registro</h3>
+          <p class="text-xs text-[#6E6E77]">Altere valores, datas ou transfira entre Rafaela, Ahmed e Casal</p>
+        </div>
+        <button onclick="closeEditModal()" class="text-gray-400 hover:text-gray-600 text-lg font-bold">✕</button>
+      </div>
+      <input type="hidden" id="edit-entity" />
+      <input type="hidden" id="edit-id" />
+      <div class="space-y-3">
+        <div>
+          <label class="text-xs font-semibold text-[#55565E]">Descrição / Título</label>
+          <input id="edit-text" type="text" class="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm" />
+        </div>
+        <div id="edit-amount-row" class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="text-xs font-semibold text-[#55565E]">Valor (R$)</label>
+            <input id="edit-amount" type="number" step="0.01" class="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm" />
+          </div>
+          <div>
+            <label class="text-xs font-semibold text-[#55565E]">Data</label>
+            <input id="edit-date" type="date" class="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm" />
+          </div>
+        </div>
+        <div id="edit-datetime-row" class="hidden">
+          <label class="text-xs font-semibold text-[#55565E]">Data e Hora</label>
+          <input id="edit-datetime" type="datetime-local" class="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm" />
+        </div>
+        <div id="edit-owner-row" class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="text-xs font-semibold text-[#55565E]">Conta / Banco</label>
+            <select id="edit-owner" class="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm">
+              <option value="Rafaela">💜 Rafaela (Individual)</option>
+              <option value="Ahmed">💙 Ahmed (Individual)</option>
+              <option value="Casal">💑 Casal (Compartilhado)</option>
+            </select>
+          </div>
+          <div id="edit-cat-wrap">
+            <label class="text-xs font-semibold text-[#55565E]">Categoria</label>
+            <select id="edit-cat" class="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm">
+              <option>Outros</option><option>Alimentação</option><option>Casa</option>
+              <option>Transporte</option><option>Saúde</option><option>Lazer</option>
+              <option>Assinaturas</option><option>Salário</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <button onclick="submitEditModal()" id="edit-save-btn" class="w-full py-3 rounded-2xl bg-[#7A5FA0] text-white text-sm font-semibold hover:opacity-95 transition">
+        Salvar Alterações
+      </button>
+    </div>
+  </div>
 
   <!-- Modal Anotar Conta Individual (Rafaela ou Ahmed) -->
   <div id="ind-modal" class="fixed inset-0 z-50 hidden bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
@@ -521,9 +586,26 @@ export function renderPwaDashboardHtml(): string {
       return Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
 
+    let LAST_DATA = null;
+
+    function ownerBadge(item, users) {
+      if (item.scope === 'couple') return '<span class="px-1.5 py-0.5 rounded bg-gray-100 text-[#55565E] text-[10px] font-semibold">💑 Casal</span>';
+      const u = (users || []).find(x => x.id === item.userId);
+      const name = u ? u.name : 'Individual';
+      const cls = name.toLowerCase().includes('rafa') ? 'bg-[#F4F0FA] text-[#6E598C]' : 'bg-[#EEF2FA] text-[#3B5B9D]';
+      return '<span class="px-1.5 py-0.5 rounded ' + cls + ' text-[10px] font-semibold">' + name + '</span>';
+    }
+
+    function ownerNameOf(item, users) {
+      if (item.scope === 'couple') return 'Casal';
+      const u = (users || []).find(x => x.id === item.userId);
+      return u ? (u.name.toLowerCase().includes('rafa') ? 'Rafaela' : 'Ahmed') : 'Rafaela';
+    }
+
     async function loadDashboard() {
       const res = await fetch('/api/dashboard');
       const data = await res.json();
+      LAST_DATA = data;
 
       document.getElementById('fin-balance').textContent = 'R$ ' + brl(data.finance.balance);
       document.getElementById('fin-income').textContent = 'R$ ' + brl(data.finance.totalIncome);
@@ -541,16 +623,19 @@ export function renderPwaDashboardHtml(): string {
               '<span class="font-semibold text-[#1F2024]">R$ ' + brl(val) + '</span></div>';
           }).join('');
 
-      // Transações
+      // Transações (com badge de quem é + botões Editar e Excluir)
       const txBox = document.getElementById('fin-tx-list');
       txBox.innerHTML = data.finance.transactions.length === 0
         ? '<p class="text-xs text-gray-400 py-3">Envie um gasto no WhatsApp para o Martin registrar.</p>'
         : data.finance.transactions.map(tx => (
-          '<div class="py-3 flex items-center justify-between">' +
-            '<div><div class="text-sm font-semibold text-[#1F2024]">' + tx.description + '</div>' +
+          '<div class="py-3 flex items-center justify-between gap-2">' +
+            '<div><div class="text-sm font-semibold text-[#1F2024] flex items-center gap-1.5">' + tx.description + ' ' + ownerBadge(tx, data.users) + '</div>' +
             '<div class="text-xs text-[#7C7C85]">' + tx.category + ' · ' + tx.paymentMethod + ' · ' + tx.occurredAt + '</div></div>' +
-            '<div class="text-sm font-bold ' + (tx.type === 'income' ? 'text-emerald-600' : 'text-[#1F2024]') + '">' +
-            (tx.type === 'income' ? '+ ' : '') + 'R$ ' + brl(tx.amount) + '</div></div>'
+            '<div class="flex items-center gap-1.5">' +
+              '<span class="text-sm font-bold ' + (tx.type === 'income' ? 'text-emerald-600' : 'text-[#1F2024]') + '">' + (tx.type === 'income' ? '+ ' : '') + 'R$ ' + brl(tx.amount) + '</span>' +
+              '<button onclick="openEditTx(' + tx.id + ')" title="Editar" class="px-2 py-1 rounded-lg bg-gray-100 text-gray-600 text-[11px] hover:bg-gray-200">✏️</button>' +
+              '<button onclick="deleteItem(\'transactions\',' + tx.id + ')" title="Excluir" class="px-2 py-1 rounded-lg bg-red-50 text-red-500 text-[11px] font-semibold hover:bg-red-100">✕</button>' +
+            '</div></div>'
         )).join('');
 
       // Contas Individuais (Banco da Rafaela e Banco do Ahmed)
@@ -567,11 +652,12 @@ export function renderPwaDashboardHtml(): string {
             '<div class="py-2.5 flex items-center justify-between gap-2">' +
               '<div><div class="text-sm font-semibold text-[#1F2024]">' + b.title + '</div>' +
               '<div class="text-xs text-[#7C7C85]">Vence ' + b.dueDate.split('-').reverse().join('/') + '</div></div>' +
-              '<div class="flex items-center gap-2">' +
+              '<div class="flex items-center gap-1.5">' +
                 '<span class="text-sm font-bold text-[#1F2024]">R$ ' + brl(b.amount) + '</span>' +
                 (b.status === 'paid'
                   ? '<span class="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 text-[11px] font-semibold">Pago ✓</span>'
-                  : '<button onclick="payIndividualBill(' + b.id + ')" class="px-2.5 py-1 rounded-lg bg-[#F4F0FA] text-[#6E598C] text-[11px] font-semibold hover:bg-[#E7DDF7]">Pagar</button>') +
+                  : '<button onclick="payIndividualBill(' + b.id + ')" class="px-2 py-1 rounded-lg bg-[#F4F0FA] text-[#6E598C] text-[11px] font-semibold hover:bg-[#E7DDF7]">Pagar</button>') +
+                '<button onclick="openEditBill(' + b.id + ')" title="Editar ou mover conta" class="px-2 py-1 rounded-lg bg-gray-100 text-gray-600 text-[11px] hover:bg-gray-200">✏️</button>' +
                 '<button onclick="deleteIndividualBill(' + b.id + ')" title="Excluir conta" class="px-2 py-1 rounded-lg bg-red-50 text-red-500 text-[11px] font-semibold hover:bg-red-100">✕</button>' +
               '</div></div>'
           )).join('');
@@ -580,11 +666,14 @@ export function renderPwaDashboardHtml(): string {
         tBox.innerHTML = !ledger.transactions || ledger.transactions.length === 0
           ? '<p class="text-xs text-gray-400 py-2">Nenhum lançamento individual ainda.</p>'
           : ledger.transactions.map(tx => (
-            '<div class="py-2.5 flex items-center justify-between">' +
+            '<div class="py-2.5 flex items-center justify-between gap-2">' +
               '<div><div class="text-sm font-semibold text-[#1F2024]">' + tx.description + '</div>' +
               '<div class="text-xs text-[#7C7C85]">' + tx.category + ' · ' + tx.paymentMethod + ' · ' + tx.occurredAt + '</div></div>' +
-              '<div class="text-sm font-bold ' + (tx.type === 'income' ? 'text-emerald-600' : 'text-[#1F2024]') + '">' +
-              (tx.type === 'income' ? '+ ' : '') + 'R$ ' + brl(tx.amount) + '</div></div>'
+              '<div class="flex items-center gap-1.5">' +
+                '<span class="text-sm font-bold ' + (tx.type === 'income' ? 'text-emerald-600' : 'text-[#1F2024]') + '">' + (tx.type === 'income' ? '+ ' : '') + 'R$ ' + brl(tx.amount) + '</span>' +
+                '<button onclick="openEditTx(' + tx.id + ')" title="Editar" class="px-2 py-1 rounded-lg bg-gray-100 text-gray-600 text-[11px]">✏️</button>' +
+                '<button onclick="deleteItem(\'transactions\',' + tx.id + ')" title="Excluir" class="px-2 py-1 rounded-lg bg-red-50 text-red-500 text-[11px] font-semibold">✕</button>' +
+              '</div></div>'
           )).join('');
       }
 
@@ -593,18 +682,22 @@ export function renderPwaDashboardHtml(): string {
         renderIndividualBank('ahmed', data.individual.ahmed);
       }
 
-      // Contas a Vencer (Martin)
+      // Contas a Vencer (Martin — mostra badge de quem é + Editar + Excluir)
       const billsBox = document.getElementById('fin-bills-list');
       billsBox.innerHTML = !data.finance.bills || data.finance.bills.length === 0
         ? '<p class="text-xs text-gray-400 py-2">Nenhuma conta a vencer cadastrada.</p>'
         : data.finance.bills.map(b => (
-          '<div class="py-2.5 flex items-center justify-between">' +
-            '<div><div class="text-sm font-semibold text-[#1F2024]">' + b.title + '</div>' +
-            '<div class="text-xs text-[#7C7C85]">Vence em ' + b.dueDate.split('-').reverse().join('/') + ' · ' + (b.status === 'paid' ? 'Pago ✅' : 'Pendente') + '</div></div>' +
-            '<div class="text-sm font-bold text-[#1F2024]">R$ ' + brl(b.amount) + '</div></div>'
+          '<div class="py-2.5 flex items-center justify-between gap-2">' +
+            '<div><div class="text-sm font-semibold text-[#1F2024] flex items-center gap-1.5">' + b.title + ' ' + ownerBadge(b, data.users) + '</div>' +
+            '<div class="text-xs text-[#7C7C85]">Vence ' + b.dueDate.split('-').reverse().join('/') + ' · ' + (b.status === 'paid' ? 'Pago ✅' : 'Pendente') + '</div></div>' +
+            '<div class="flex items-center gap-1.5">' +
+              '<span class="text-sm font-bold text-[#1F2024]">R$ ' + brl(b.amount) + '</span>' +
+              '<button onclick="openEditBill(' + b.id + ')" title="Editar" class="px-2 py-1 rounded-lg bg-gray-100 text-gray-600 text-[11px]">✏️</button>' +
+              '<button onclick="deleteIndividualBill(' + b.id + ')" title="Excluir" class="px-2 py-1 rounded-lg bg-red-50 text-red-500 text-[11px] font-semibold">✕</button>' +
+            '</div></div>'
         )).join('');
 
-      // Lembretes (Sofi)
+      // Lembretes (Sofi — com Editar e Excluir)
       const remBox = document.getElementById('sofi-reminders-list');
       const remList = (data.agenda && data.agenda.reminders) || [];
       const pendingRemCount = remList.filter(r => r.status === 'pending').length;
@@ -617,21 +710,27 @@ export function renderPwaDashboardHtml(): string {
             const badge = r.status === 'sent'
               ? '<span class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[11px] font-semibold">Enviado ✓</span>'
               : '<span class="px-2.5 py-1 rounded-lg bg-[#F4F0FA] text-[#6E598C] text-[11px] font-semibold">Programado</span>';
-            return '<div class="py-3 flex items-center justify-between gap-3">' +
+            return '<div class="py-3 flex items-center justify-between gap-2">' +
               '<div><div class="text-sm font-semibold text-[#1F2024]">⏰ ' + r.text + '</div>' +
               '<div class="text-xs text-[#7C7C85] mt-0.5">' + dt + ' · ' + (recMap[r.recurrence] || 'Único') + '</div></div>' +
-              badge + '</div>';
+              '<div class="flex items-center gap-1.5">' + badge +
+                '<button onclick="openEditReminder(' + r.id + ')" title="Editar" class="px-2 py-1 rounded-lg bg-gray-100 text-gray-600 text-[11px]">✏️</button>' +
+                '<button onclick="deleteItem(\'reminders\',' + r.id + ')" title="Excluir" class="px-2 py-1 rounded-lg bg-red-50 text-red-500 text-[11px] font-semibold">✕</button>' +
+              '</div></div>';
           }).join('');
 
-      // Agenda Sofi
+      // Agenda Sofi (com botão Excluir)
       const evBox = document.getElementById('sofi-events-list');
       evBox.innerHTML = data.agenda.events.length === 0
         ? '<p class="text-xs text-gray-400 py-3">Nenhum compromisso agendado com a Sofi.</p>'
         : data.agenda.events.map(ev => (
-          '<div class="py-3 flex items-center justify-between">' +
+          '<div class="py-3 flex items-center justify-between gap-2">' +
             '<div><div class="text-sm font-semibold text-[#1F2024]">' + (ev.scope === 'couple' ? '💑 ' : '') + ev.title + '</div>' +
             '<div class="text-xs text-[#7C7C85]">' + (ev.location || 'Calendário iOS') + '</div></div>' +
-            '<span class="px-2.5 py-1 rounded-lg bg-[#F4F0FA] text-[#6E598C] text-xs font-semibold">' + ev.startAt.slice(0, 16).replace('T', ' ') + '</span></div>'
+            '<div class="flex items-center gap-1.5">' +
+              '<span class="px-2.5 py-1 rounded-lg bg-[#F4F0FA] text-[#6E598C] text-xs font-semibold">' + ev.startAt.slice(0, 16).replace('T', ' ') + '</span>' +
+              '<button onclick="deleteItem(\'events\',' + ev.id + ')" title="Excluir" class="px-2 py-1 rounded-lg bg-red-50 text-red-500 text-[11px] font-semibold">✕</button>' +
+            '</div></div>'
         )).join('');
 
       const icalBox = document.getElementById('sofi-ical-box');
@@ -642,14 +741,20 @@ export function renderPwaDashboardHtml(): string {
         icalBox.textContent = '🍎 Envie a primeira mensagem para gerar seu link de assinatura .ics do iPhone.';
       }
 
-      // Luna Tarefas & Drive
+      // Luna Tarefas (com Concluir e Excluir)
       const taskBox = document.getElementById('luna-tasks-list');
       taskBox.innerHTML = data.luna.tasks.length === 0
         ? '<p class="text-xs text-gray-400 py-2">Nenhuma tarefa pendente.</p>'
         : data.luna.tasks.map(t => (
-          '<div class="py-2.5 flex items-center justify-between">' +
-            '<span class="text-sm font-medium text-[#1F2024]">• ' + t.title + '</span>' +
-            '<span class="text-xs text-[#6E6E77]">' + t.project + '</span></div>'
+          '<div class="py-2.5 flex items-center justify-between gap-2">' +
+            '<div class="flex items-center gap-2">' +
+              '<button onclick="toggleTask(' + t.id + ')" class="w-5 h-5 rounded-md border border-[#7A5FA0] flex items-center justify-center text-[11px] ' + (t.done ? 'bg-[#7A5FA0] text-white' : 'text-transparent') + '">✓</button>' +
+              '<span class="text-sm font-medium ' + (t.done ? 'line-through text-gray-400' : 'text-[#1F2024]') + '">' + t.title + '</span>' +
+            '</div>' +
+            '<div class="flex items-center gap-1.5">' +
+              '<span class="text-xs text-[#6E6E77]">' + t.project + '</span>' +
+              '<button onclick="deleteItem(\'tasks\',' + t.id + ')" class="px-2 py-0.5 rounded-lg bg-red-50 text-red-500 text-[11px] font-semibold">✕</button>' +
+            '</div></div>'
         )).join('');
 
       const docBox = document.getElementById('luna-docs-list');
@@ -740,6 +845,153 @@ export function renderPwaDashboardHtml(): string {
     async function deleteIndividualBill(id) {
       if (!confirm('Deseja excluir esta conta?')) return;
       await fetch('/api/individual/bills/' + id, { method: 'DELETE' });
+      await loadDashboard();
+    }
+
+    async function deleteItem(resource, id) {
+      if (!confirm('Deseja excluir este item?')) return;
+      await fetch('/api/' + resource + '/' + id, { method: 'DELETE' });
+      await loadDashboard();
+    }
+
+    async function toggleTask(id) {
+      await fetch('/api/tasks/' + id + '/toggle', { method: 'POST' });
+      await loadDashboard();
+    }
+
+    function closeEditModal() {
+      document.getElementById('edit-modal').classList.add('hidden');
+    }
+
+    function openEditTx(id) {
+      const tx = (LAST_DATA?.finance?.transactions || []).find(t => t.id === id);
+      if (!tx) return;
+      document.getElementById('edit-entity').value = 'transactions';
+      document.getElementById('edit-id').value = id;
+      document.getElementById('edit-modal-title').textContent = 'Editar Lançamento';
+      document.getElementById('edit-text').value = tx.description || '';
+      document.getElementById('edit-amount').value = tx.amount || 0;
+      document.getElementById('edit-date').value = (tx.occurredAt || '').slice(0, 10);
+      document.getElementById('edit-owner').value = ownerNameOf(tx, LAST_DATA.users);
+      document.getElementById('edit-cat').value = tx.category || 'Outros';
+      document.getElementById('edit-amount-row').classList.remove('hidden');
+      document.getElementById('edit-datetime-row').classList.add('hidden');
+      document.getElementById('edit-owner-row').classList.remove('hidden');
+      document.getElementById('edit-cat-wrap').classList.remove('hidden');
+      document.getElementById('edit-modal').classList.remove('hidden');
+    }
+
+    function openEditBill(id) {
+      const b = (LAST_DATA?.finance?.bills || []).find(x => x.id === id);
+      if (!b) return;
+      document.getElementById('edit-entity').value = 'bills';
+      document.getElementById('edit-id').value = id;
+      document.getElementById('edit-modal-title').textContent = 'Editar / Mover Conta a Vencer';
+      document.getElementById('edit-text').value = b.title || '';
+      document.getElementById('edit-amount').value = b.amount || 0;
+      document.getElementById('edit-date').value = (b.dueDate || '').slice(0, 10);
+      document.getElementById('edit-owner').value = ownerNameOf(b, LAST_DATA.users);
+      document.getElementById('edit-cat').value = b.category || 'Outros';
+      document.getElementById('edit-amount-row').classList.remove('hidden');
+      document.getElementById('edit-datetime-row').classList.add('hidden');
+      document.getElementById('edit-owner-row').classList.remove('hidden');
+      document.getElementById('edit-cat-wrap').classList.remove('hidden');
+      document.getElementById('edit-modal').classList.remove('hidden');
+    }
+
+    function openEditReminder(id) {
+      const r = (LAST_DATA?.agenda?.reminders || []).find(x => x.id === id);
+      if (!r) return;
+      document.getElementById('edit-entity').value = 'reminders';
+      document.getElementById('edit-id').value = id;
+      document.getElementById('edit-modal-title').textContent = 'Editar Lembrete';
+      document.getElementById('edit-text').value = r.text || '';
+      document.getElementById('edit-datetime').value = (r.remindAt || '').slice(0, 16);
+      document.getElementById('edit-amount-row').classList.add('hidden');
+      document.getElementById('edit-datetime-row').classList.remove('hidden');
+      document.getElementById('edit-owner-row').classList.add('hidden');
+      document.getElementById('edit-modal').classList.remove('hidden');
+    }
+
+    function openQuickAddModal(kind) {
+      document.getElementById('edit-entity').value = 'new-' + kind;
+      document.getElementById('edit-id').value = '';
+      document.getElementById('edit-text').value = '';
+      document.getElementById('edit-amount-row').classList.add('hidden');
+      document.getElementById('edit-cat-wrap').classList.add('hidden');
+      if (kind === 'reminder' || kind === 'event') {
+        document.getElementById('edit-modal-title').textContent = kind === 'reminder' ? 'Novo Lembrete (Sofi)' : 'Novo Compromisso (Agenda iOS)';
+        document.getElementById('edit-datetime').value = new Date().toISOString().slice(0, 16);
+        document.getElementById('edit-datetime-row').classList.remove('hidden');
+        document.getElementById('edit-owner-row').classList.remove('hidden');
+      } else {
+        document.getElementById('edit-modal-title').textContent = 'Nova Tarefa (Luna)';
+        document.getElementById('edit-datetime-row').classList.add('hidden');
+        document.getElementById('edit-owner-row').classList.remove('hidden');
+      }
+      document.getElementById('edit-modal').classList.remove('hidden');
+    }
+
+    async function submitEditModal() {
+      const entity = document.getElementById('edit-entity').value;
+      const id = document.getElementById('edit-id').value;
+      const text = document.getElementById('edit-text').value.trim();
+      const owner = document.getElementById('edit-owner').value;
+      if (!text) { alert('Preencha a descrição.'); return; }
+
+      if (entity === 'transactions') {
+        await fetch('/api/transactions/' + id, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            description: text,
+            amount: parseFloat(document.getElementById('edit-amount').value),
+            occurredAt: document.getElementById('edit-date').value,
+            category: document.getElementById('edit-cat').value,
+            owner
+          })
+        });
+      } else if (entity === 'bills') {
+        await fetch('/api/bills/' + id, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: text,
+            amount: parseFloat(document.getElementById('edit-amount').value),
+            dueDate: document.getElementById('edit-date').value,
+            category: document.getElementById('edit-cat').value,
+            owner
+          })
+        });
+      } else if (entity === 'reminders') {
+        const dt = document.getElementById('edit-datetime').value;
+        await fetch('/api/reminders/' + id, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text, remindAt: dt ? dt + ':00-04:00' : undefined })
+        });
+      } else if (entity === 'new-reminder') {
+        const dt = document.getElementById('edit-datetime').value;
+        await fetch('/api/reminders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text, remindAt: dt + ':00-04:00', owner })
+        });
+      } else if (entity === 'new-event') {
+        const dt = document.getElementById('edit-datetime').value;
+        await fetch('/api/events', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: text, startAt: dt + ':00-04:00', endAt: dt + ':00-04:00', owner })
+        });
+      } else if (entity === 'new-task') {
+        await fetch('/api/tasks', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: text, owner })
+        });
+      }
+      closeEditModal();
       await loadDashboard();
     }
 
