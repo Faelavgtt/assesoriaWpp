@@ -170,6 +170,25 @@ export const ASSISTANT_TOOLS = [
       required: ['action'],
     },
   },
+  {
+    type: 'function' as const,
+    name: 'martin_delete_transaction',
+    description:
+      '[MARTIN - Financeiro] Apaga ou remove um gasto/entrada lançado errado (use quando o usuário pedir para apagar o último gasto, desfazer ou corrigir um lançamento).',
+    parameters: {
+      type: 'object',
+      properties: {
+        transactionId: {
+          type: 'number',
+          description: 'ID da transação, se souber. Se omitido, busca pela descrição ou apaga a última transação registrada.',
+        },
+        descriptionHint: {
+          type: 'string',
+          description: 'Palavra-chave da descrição do gasto a apagar (ex: mercado, almoço)',
+        },
+      },
+    },
+  },
 
   // ======================== SOFI (AGENDA & LEMBRETES) ========================
   {
@@ -704,6 +723,43 @@ export async function executeToolCall(
         status: 'success',
         advisor: 'Martin',
         pendingBills,
+      };
+    }
+
+    case 'martin_delete_transaction': {
+      ctx.onAdvisorActive('Martin');
+      const txId = args.transactionId ? Number(args.transactionId) : null;
+      const hint = args.descriptionHint ? String(args.descriptionHint).toLowerCase() : '';
+
+      const recent = await db
+        .select()
+        .from(transactions)
+        .orderBy(desc(transactions.id));
+
+      let target = txId ? recent.find((t) => t.id === txId) : undefined;
+      if (!target && hint) {
+        target = recent.find((t) =>
+          `${t.description} ${t.category}`.toLowerCase().includes(hint)
+        );
+      }
+      if (!target) {
+        target = recent[0];
+      }
+
+      if (!target) {
+        return {
+          status: 'not_found',
+          advisor: 'Martin',
+          message: 'Não encontrei nenhum lançamento para apagar.',
+        };
+      }
+
+      await db.delete(transactions).where(eq(transactions.id, target.id));
+      return {
+        status: 'success',
+        advisor: 'Martin',
+        deleted: target,
+        message: `Lançamento "${target.description}" (R$ ${target.amount.toFixed(2)}) apagado com sucesso.`,
       };
     }
 

@@ -33,8 +33,33 @@ let activeSock = null;
 let assessorGroupJid = null;
 let syncTimer = null;
 
+/**
+ * Desembrulha mensagens encapsuladas pelo WhatsApp (mensagens temporárias, visualização única, editadas, etc.)
+ */
+function unwrapMessageContent(message) {
+  let m = message;
+  for (let depth = 0; depth < 5 && m; depth++) {
+    if (m.ephemeralMessage?.message) {
+      m = m.ephemeralMessage.message;
+    } else if (m.viewOnceMessage?.message) {
+      m = m.viewOnceMessage.message;
+    } else if (m.viewOnceMessageV2?.message) {
+      m = m.viewOnceMessageV2.message;
+    } else if (m.viewOnceMessageV2Extension?.message) {
+      m = m.viewOnceMessageV2Extension.message;
+    } else if (m.documentWithCaptionMessage?.message) {
+      m = m.documentWithCaptionMessage.message;
+    } else if (m.editedMessage?.message) {
+      m = m.editedMessage.message;
+    } else {
+      break;
+    }
+  }
+  return m || null;
+}
+
 function extractTextFromMessage(msg) {
-  const m = msg.message;
+  const m = unwrapMessageContent(msg.message);
   if (!m) return '';
   return (
     m.conversation ||
@@ -112,7 +137,7 @@ function scheduleSyncAuthToR2() {
     } catch (err) {
       console.warn('Erro ao salvar sessão no R2:', err);
     }
-  }, 3000);
+  }, 15000);
 }
 
 /**
@@ -384,7 +409,8 @@ async function startWhatsAppQrBridge() {
         const senderPhone = senderRaw.split('@')[0].split(':')[0].replace(/\D/g, '');
 
         let incomingMedia = undefined;
-        const m = msg.message;
+        const m = unwrapMessageContent(msg.message);
+        if (!m) continue;
 
         if (m.audioMessage) {
           const buffer = await downloadMediaMessage(msg, 'buffer', {});
@@ -401,9 +427,8 @@ async function startWhatsAppQrBridge() {
             mimeType: (m.imageMessage.mimetype || 'image/jpeg').split(';')[0].trim(),
             fileName: 'foto-whatsapp.jpg',
           };
-        } else if (m.documentMessage || m.documentWithCaptionMessage?.message?.documentMessage) {
-          const docMsg =
-            m.documentMessage || m.documentWithCaptionMessage.message.documentMessage;
+        } else if (m.documentMessage) {
+          const docMsg = m.documentMessage;
           const buffer = await downloadMediaMessage(msg, 'buffer', {});
           incomingMedia = {
             type: 'document',
@@ -417,30 +442,63 @@ async function startWhatsAppQrBridge() {
 
         const userName = msg.key.fromMe
           ? 'Rafaela'
-          : msg.pushName || 'Namorado';
+          : msg.pushName && !msg.pushName.toLowerCase().includes('mobem')
+          ? msg.pushName
+          : 'Ahmed';
 
         console.log(
           `📩 [Meu Assessor] Mensagem de ${userName}: ${text || `[Mídia: ${incomingMedia?.type}]`}`
         );
 
-        const res = await fetch(WORKER_API_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            phone: msg.key.fromMe ? '556791939487' : senderPhone || '554598238892',
-            name: userName,
-            text,
-            media: incomingMedia,
-            includeCardPngBase64: true,
-          }),
-        });
+        // Mostra "digitando..." no WhatsApp enquanto a equipe processa
+        try {
+          await sock.sendPresenceUpdate('composing', remoteJid);
+        } catch {}
 
-        if (!res.ok) {
-          console.error('Erro no Worker:', await res.text());
-          continue;
+        // Chama o Cloudflare Worker com 2 tentativas automáticas (evita ficar mudo em oscilações)
+        let data = null;
+        let lastErr = '';
+        for (let attempt = 1; attempt <= 2; attempt++) {
+          try {
+            const res = await fetch(WORKER_API_URL, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                phone: msg.key.fromMe ? '556791939487' : senderPhone || '554598238892',
+                name: userName,
+                text,
+                media: incomingMedia,
+                includeCardPngBase64: true,
+              }),
+            });
+
+            if (res.ok) {
+              data = await res.json();
+              break;
+            }
+            lastErr = await res.text();
+            console.warn(`Tentativa ${attempt} falhou (${res.status}):`, lastErr);
+          } catch (fetchErr) {
+            lastErr = String(fetchErr);
+            console.warn(`Tentativa ${attempt} erro de rede:`, lastErr);
+          }
+          if (attempt < 2) {
+            await new Promise((r) => setTimeout(r, 2000));
+          }
         }
 
-        const data = await res.json();
+        try {
+          await sock.sendPresenceUpdate('paused', remoteJid);
+        } catch {}
+
+        if (!data) {
+          console.error('Todas as tentativas falharam:', lastErr);
+          const errSent = await sock.sendMessage(remoteJid, {
+            text: '*Theo*\nTivemos uma oscilação rápida na conexão agora. Pode mandar novamente? Já estou de olho! 🔄',
+          });
+          if (errSent?.key?.id) sentByBotMessageIds.add(errSent.key.id);
+          continue;
+        }
 
         if (data.replyText) {
           const sentTxt = await sock.sendMessage(remoteJid, {

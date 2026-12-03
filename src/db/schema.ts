@@ -150,3 +150,15 @@ export const invoices = sqliteTable('invoices', {
   issuedAt: text('issued_at').notNull(), // YYYY-MM-DD
   createdAt: text('created_at').notNull(),
 });
+
+/**
+ * Histórico compartilhado do grupo (Rafaela + Ahmed + Assessores)
+ * Substitui dependência frágil de previous_interaction_id que expira em 24h
+ */
+export const chatMessages = sqliteTable('chat_messages', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  role: text('role').notNull(), // 'user' | 'assistant'
+  senderName: text('sender_name').notNull(), // 'Rafaela' | 'Ahmed' | 'Equipe'
+  content: text('content').notNull(),
+  createdAt: text('created_at').notNull(),
+});
