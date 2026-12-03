@@ -572,6 +572,7 @@ export function renderPwaDashboardHtml(): string {
                 (b.status === 'paid'
                   ? '<span class="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 text-[11px] font-semibold">Pago ✓</span>'
                   : '<button onclick="payIndividualBill(' + b.id + ')" class="px-2.5 py-1 rounded-lg bg-[#F4F0FA] text-[#6E598C] text-[11px] font-semibold hover:bg-[#E7DDF7]">Pagar</button>') +
+                '<button onclick="deleteIndividualBill(' + b.id + ')" title="Excluir conta" class="px-2 py-1 rounded-lg bg-red-50 text-red-500 text-[11px] font-semibold hover:bg-red-100">✕</button>' +
               '</div></div>'
           )).join('');
 
@@ -733,6 +734,12 @@ export function renderPwaDashboardHtml(): string {
 
     async function payIndividualBill(id) {
       await fetch('/api/individual/bills/' + id + '/pay', { method: 'POST' });
+      await loadDashboard();
+    }
+
+    async function deleteIndividualBill(id) {
+      if (!confirm('Deseja excluir esta conta?')) return;
+      await fetch('/api/individual/bills/' + id, { method: 'DELETE' });
       await loadDashboard();
     }
 

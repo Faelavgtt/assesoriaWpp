@@ -132,13 +132,13 @@ export const ASSISTANT_TOOLS = [
     type: 'function' as const,
     name: 'martin_manage_bills',
     description:
-      '[MARTIN - Financeiro] Cadastra, lista ou marca como paga uma conta/fatura com vencimento (ex: Conta de Luz, Condomínio, Fatura Nubank), podendo ser individual (Rafaela ou Ahmed) ou do casal.',
+      '[MARTIN - Financeiro] Cadastra (add), lista (list), marca como paga (pay) ou EXCLUI/REMOVE (delete) uma conta/fatura com vencimento (ex: Conta de Luz, Celular, Moto), podendo ser individual (Rafaela ou Ahmed) ou do casal.',
     parameters: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
-          enum: ['add', 'list', 'pay'],
+          enum: ['add', 'list', 'pay', 'delete'],
         },
         title: {
           type: 'string',
@@ -689,6 +689,34 @@ export async function executeToolCall(
           advisor: 'Martin',
           owner: scope === 'couple' ? 'Casal' : targetUser.name,
           bill: inserted[0],
+        };
+      }
+
+      if (action === 'delete' && args.title) {
+        const searchTitle = String(args.title).trim().toLowerCase();
+        const targetUser = args.ownerName
+          ? await resolveOwnerUser(db, user, args.ownerName)
+          : null;
+
+        const allBills = await db.select().from(bills);
+        const matches = allBills.filter((b) => {
+          const titleOk = b.title.toLowerCase().includes(searchTitle);
+          const ownerOk = targetUser ? b.userId === targetUser.id : true;
+          return titleOk && ownerOk;
+        });
+
+        for (const m of matches) {
+          await db.delete(bills).where(eq(bills.id, m.id));
+        }
+
+        return {
+          status: matches.length > 0 ? 'success' : 'not_found',
+          advisor: 'Martin',
+          deletedCount: matches.length,
+          message:
+            matches.length > 0
+              ? `Removi ${matches.length} conta(s) com "${args.title}" da lista de contas a vencer.`
+              : `Não encontrei nenhuma conta chamada "${args.title}" para remover.`,
         };
       }
 

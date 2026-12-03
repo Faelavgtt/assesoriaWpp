@@ -192,6 +192,14 @@ app.post('/api/individual/bills/:id/pay', async (c) => {
   return c.json({ ok: true });
 });
 
+app.delete('/api/individual/bills/:id', async (c) => {
+  const id = Number(c.req.param('id'));
+  if (!id) return c.json({ ok: false }, 400);
+  const db = drizzle(c.env.DB);
+  await db.delete(bills).where(eq(bills.id, id));
+  return c.json({ ok: true });
+});
+
 /**
  * Persistência da sessão Baileys (.wa_auth) no Cloudflare R2
  * Protegida por header x-bridge-secret (usa WHATSAPP_VERIFY_TOKEN)
