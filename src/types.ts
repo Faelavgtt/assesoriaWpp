@@ -8,6 +8,7 @@ export interface Env {
   WHATSAPP_PHONE_NUMBER_ID: string;
   WHATSAPP_VERIFY_TOKEN: string;
   BRIDGE_HEALTH_URL?: string;
+  DASHBOARD_PASSWORD?: string;
 }
 
 export type AdvisorName = 'Martin' | 'Sofi' | 'Luna' | 'Rita' | 'Ítalo' | 'Theo';

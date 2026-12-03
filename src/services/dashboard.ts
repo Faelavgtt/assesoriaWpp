@@ -172,9 +172,9 @@ export function renderPwaDashboardHtml(): string {
         </div>
       </div>
       <div class="flex items-center gap-2">
-        <button onclick="openSimulatorModal()" class="px-3.5 py-2 rounded-xl bg-[#7A5FA0] text-white text-xs font-semibold shadow-sm hover:opacity-95 transition">
-          💬 Simular WhatsApp
-        </button>
+        <a href="/app/logout" title="Sair do Painel" class="px-3.5 py-2 rounded-xl bg-gray-100 text-[#55565E] text-xs font-semibold hover:bg-gray-200 transition">
+          🔒 Sair
+        </a>
       </div>
     </div>
   </header>

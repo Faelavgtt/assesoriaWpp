@@ -5,6 +5,12 @@ import { users, transactions, bills, reminders, events, tasks, invoices } from '
 import { processAssistantTurn, type IncomingMedia } from './ai/gemini';
 import { renderVisualCardResponse } from './services/cards';
 import { getDashboardData, renderPwaDashboardHtml } from './services/dashboard';
+import {
+  clearSessionCookie,
+  createSessionCookie,
+  isDashboardAuthenticated,
+  renderLoginHtml,
+} from './services/auth';
 import { generateIosCalendarFeed } from './services/ical';
 import { buildMorningBriefingForUser, processScheduledJobs } from './services/scheduler';
 import {
@@ -77,9 +83,61 @@ app.get('/', (c) => {
 });
 
 /**
- * Painel Web & App PWA para iOS (/app e /manifest.json)
+ * Middleware de segurança: protege o Painel (/app) e todas as APIs manuais (/api/*)
+ * (exceto /api/bridge/auth que usa x-bridge-secret próprio)
  */
-app.get('/app', (c) => {
+app.use('/api/*', async (c, next) => {
+  if (c.req.path === '/api/bridge/auth') {
+    return await next();
+  }
+  const ok = await isDashboardAuthenticated(c.env, c.req.header('cookie'));
+  if (!ok) {
+    return c.json({ error: 'Unauthorized' }, 401);
+  }
+  return await next();
+});
+
+/**
+ * Login / Logout e Painel Web & App PWA para iOS (/app e /manifest.json)
+ */
+app.get('/app/login', async (c) => {
+  const ok = await isDashboardAuthenticated(c.env, c.req.header('cookie'));
+  if (ok) return c.redirect('/app');
+  return c.html(renderLoginHtml());
+});
+
+app.post('/app/login', async (c) => {
+  const form = await c.req.parseBody();
+  const provided = String(form.password || '');
+  const expected = c.env.DASHBOARD_PASSWORD || '';
+
+  if (!expected || provided !== expected) {
+    return c.html(renderLoginHtml('Senha incorreta. Tente novamente.'), 401);
+  }
+
+  const cookie = await createSessionCookie(c.env);
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: '/app',
+      'Set-Cookie': cookie,
+    },
+  });
+});
+
+app.get('/app/logout', () => {
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: '/app/login',
+      'Set-Cookie': clearSessionCookie(),
+    },
+  });
+});
+
+app.get('/app', async (c) => {
+  const ok = await isDashboardAuthenticated(c.env, c.req.header('cookie'));
+  if (!ok) return c.redirect('/app/login');
   return c.html(renderPwaDashboardHtml());
 });
 
