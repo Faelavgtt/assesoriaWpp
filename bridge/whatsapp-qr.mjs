@@ -16,6 +16,7 @@ const WORKER_BASE_URL = (
 ).replace(/\/$/, '');
 
 const WORKER_API_URL = `${WORKER_BASE_URL}/dev/chat`;
+const BRIDGE_RENDER_CARD_URL = `${WORKER_BASE_URL}/api/bridge/render-card`;
 const BRIDGE_AUTH_URL = `${WORKER_BASE_URL}/api/bridge/auth`;
 const BRIDGE_SECRET =
   process.env.BRIDGE_SECRET || 'assessoria-casal-secret-token';
@@ -455,7 +456,7 @@ async function startWhatsAppQrBridge() {
           await sock.sendPresenceUpdate('composing', remoteJid);
         } catch {}
 
-        // Chama o Cloudflare Worker com 2 tentativas automáticas (evita ficar mudo em oscilações)
+        // Chama o Cloudflare Worker sem PNG embutido (rápido e nunca estoura limite de CPU!)
         let data = null;
         let lastErr = '';
         for (let attempt = 1; attempt <= 2; attempt++) {
@@ -468,7 +469,7 @@ async function startWhatsAppQrBridge() {
                 name: userName,
                 text,
                 media: incomingMedia,
-                includeCardPngBase64: true,
+                includeCardPngBase64: false,
               }),
             });
 
@@ -483,7 +484,7 @@ async function startWhatsAppQrBridge() {
             console.warn(`Tentativa ${attempt} erro de rede:`, lastErr);
           }
           if (attempt < 2) {
-            await new Promise((r) => setTimeout(r, 2000));
+            await new Promise((r) => setTimeout(r, 1500));
           }
         }
 
@@ -500,6 +501,7 @@ async function startWhatsAppQrBridge() {
           continue;
         }
 
+        // 1. Envia a resposta em texto IMEDIATAMENTE (garantido!)
         if (data.replyText) {
           const sentTxt = await sock.sendMessage(remoteJid, {
             text: data.replyText,
@@ -507,13 +509,30 @@ async function startWhatsAppQrBridge() {
           if (sentTxt?.key?.id) sentByBotMessageIds.add(sentTxt.key.id);
         }
 
-        if (Array.isArray(data.renderedCardsBase64)) {
-          for (const card of data.renderedCardsBase64) {
-            const imgBuffer = Buffer.from(card.pngBase64, 'base64');
-            const sentImg = await sock.sendMessage(remoteJid, {
-              image: imgBuffer,
-            });
-            if (sentImg?.key?.id) sentByBotMessageIds.add(sentImg.key.id);
+        // 2. Renderiza cada Card Visual em sua própria requisição isolada (PNG binário puro)
+        if (Array.isArray(data.visualCards) && data.visualCards.length > 0) {
+          for (const card of data.visualCards) {
+            try {
+              const cardRes = await fetch(BRIDGE_RENDER_CARD_URL, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'x-bridge-secret': BRIDGE_SECRET,
+                },
+                body: JSON.stringify(card),
+              });
+              if (cardRes.ok) {
+                const imgBuffer = Buffer.from(await cardRes.arrayBuffer());
+                const sentImg = await sock.sendMessage(remoteJid, {
+                  image: imgBuffer,
+                });
+                if (sentImg?.key?.id) sentByBotMessageIds.add(sentImg.key.id);
+              } else {
+                console.warn('Card PNG falhou:', card.type, cardRes.status);
+              }
+            } catch (cardErr) {
+              console.warn('Erro ao buscar card PNG:', cardErr);
+            }
           }
         }
 

@@ -87,7 +87,10 @@ app.get('/', (c) => {
  * (exceto /api/bridge/auth que usa x-bridge-secret próprio)
  */
 app.use('/api/*', async (c, next) => {
-  if (c.req.path === '/api/bridge/auth') {
+  if (
+    c.req.path === '/api/bridge/auth' ||
+    c.req.path === '/api/bridge/render-card'
+  ) {
     return await next();
   }
   const ok = await isDashboardAuthenticated(c.env, c.req.header('cookie'));
@@ -465,6 +468,20 @@ app.put('/api/bridge/auth', async (c) => {
     httpMetadata: { contentType: 'application/json' },
   });
   return c.json({ ok: true });
+});
+
+/**
+ * Rota dedicada para renderizar 1 Card Visual em PNG binário puro (evita estourar limite de CPU no /dev/chat)
+ */
+app.post('/api/bridge/render-card', async (c) => {
+  if (!isBridgeAuthorized(c)) return c.text('Unauthorized', 401);
+  try {
+    const card = (await c.req.json()) as any;
+    return await renderVisualCardResponse(card);
+  } catch (err: any) {
+    console.error('Erro em /api/bridge/render-card:', err);
+    return c.json({ error: err?.message || String(err) }, 500);
+  }
 });
 
 /**
