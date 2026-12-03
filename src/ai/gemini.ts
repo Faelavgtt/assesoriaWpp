@@ -73,8 +73,8 @@ async function callGeminiInteractionsApi(
 ): Promise<{ response: any; usedModel: string }> {
   const modelsToTry = [
     primaryModel,
-    'gemini-3.5-flash-lite',
     'gemini-3.1-flash-lite',
+    'gemini-3.8-flash',
   ].filter((m, idx, arr) => arr.indexOf(m) === idx);
 
   let lastErrorText = '';

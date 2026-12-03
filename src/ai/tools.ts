@@ -625,16 +625,21 @@ export async function executeToolCall(
         .where(
           and(
             gte(transactions.occurredAt, `${yearMonth}-01`),
-            lte(transactions.occurredAt, `${yearMonth}-31`),
-            or(eq(transactions.userId, user.id), eq(transactions.scope, 'couple'))
+            lte(transactions.occurredAt, `${yearMonth}-31`)
           )
         );
+
+      const filteredTx = allTx.filter((tx) => {
+        if (scope === 'personal') return tx.scope === 'personal' && tx.userId === user.id;
+        if (scope === 'couple') return tx.scope === 'couple';
+        return true; // 'all' inclui Rafaela + Ahmed + Casal
+      });
 
       let totalIncome = 0;
       let totalExpense = 0;
       const byCategory: Record<string, number> = {};
 
-      for (const tx of allTx) {
+      for (const tx of filteredTx) {
         if (tx.type === 'income') {
           totalIncome += tx.amount;
         } else {
